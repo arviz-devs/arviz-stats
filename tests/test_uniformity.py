@@ -153,15 +153,36 @@ class TestUniformityTestPritC:
         x_sorted = np.sort(x)
         len_x = len(x_sorted)
         ranks = np.searchsorted(x_sorted, x_sorted, side="right")
-        probs1 = binom.cdf(ranks, len_x, x_sorted)
-        probs2 = binom.cdf(ranks - 1, len_x, x_sorted)
-        ps = 2 * np.minimum(probs1, 1 - probs2)
+        mid_probs = binom.cdf(ranks, len_x, x_sorted) - 0.5 * binom.pmf(ranks, len_x, x_sorted)
+        ps = 2 * np.minimum(mid_probs, 1 - mid_probs)
         expected_p = _cauchy_combination(ps, truncate=True)
 
         assert_allclose(p_value, expected_p, atol=1e-10)
         assert len(shapley) == len(x)
         assert len(shapley_unsorted) == len(x)
         assert_allclose(shapley[np.argsort(x)], shapley_unsorted, atol=1e-10)
+
+    def test_pointwise_pvalues_stay_below_one(self):
+        """For x = [0.2, 0.55, 0.8], n=3, ranks = [1, 2, 3] and the mid-p values are
+
+        z=0.2:  P(K<=1) - P(K=1)/2 = 0.896 - 0.192 = 0.704, p = 0.592
+        z=0.55: P(K<=2) - P(K=2)/2 = 0.833625 - 0.2041875 = 0.6294375, p = 0.741125
+        z=0.8:  P(K<=3) - P(K=3)/2 = 1 - 0.256 = 0.744, p = 0.512
+
+        Counting P(K=2) in both tails would give p = 1.149 for z=0.55, which the Cauchy
+        transform turns into a large positive contribution.
+        """
+        x = np.array([0.55, 0.2, 0.8])
+        p_value, shapley, _ = array_stats.uniformity_test(x, method="prit_c")
+
+        ps = np.array([0.592, 0.741125, 0.512])
+        cauchy_vals = np.tan((0.5 - ps) * np.pi)
+        harmonic = 1 + 1 / 2 + 1 / 3
+        mean_others = (cauchy_vals.sum() - cauchy_vals) / 2
+        expected_shapley = cauchy_vals / 3 + (harmonic - 1) / 3 * (cauchy_vals - mean_others)
+
+        assert_allclose(p_value, 0.5, atol=1e-10)
+        assert_allclose(shapley, expected_shapley, atol=1e-10)
 
     def test_uniform_samples_high_pvalue(self):
         rng = np.random.default_rng(42)
@@ -271,14 +292,19 @@ class TestUniformityTestGeneral:
         assert shapley.shape == (2, 3, 80)
         assert shapley_unsorted.shape == (2, 3, 80)
 
-    @pytest.mark.parametrize("method", ["pot_c", "prit_c"])
+    @pytest.mark.parametrize("method", ["pot_c"])
     def test_all_pointwise_ps_above_half(self, method):
-        """An evenly spaced grid makes every pointwise p-value >= 0.5."""
+        """An evenly spaced grid makes every pointwise p-value >= 0.5.
+
+        For prit_c the mid-p value of the first grid point is just below 0.5, the case
+        where all its pointwise p-values are >= 0.5 is in
+        ``test_pointwise_pvalues_stay_below_one``.
+        """
         grid = (np.arange(300) + 0.5) / 300
         p_value, *_ = array_stats.uniformity_test(grid, method=method)
         assert_allclose(p_value, 0.5, atol=1e-10)
 
-    @pytest.mark.parametrize("method", ["pot_c", "prit_c"])
+    @pytest.mark.parametrize("method", ["pot_c"])
     def test_batched_with_grid_column(self, method):
         """One all-ps-above-half row must not abort a batched call."""
         rng = np.random.default_rng(0)

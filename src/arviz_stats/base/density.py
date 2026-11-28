@@ -895,9 +895,9 @@ class _DensityBase(_CoreBase):
 
         ranks = np.searchsorted(x, x, side="right")
 
-        probs1 = binom.cdf(ranks, N, x)
-        probs2 = binom.cdf(ranks - 1, N, x)
-        ps = 2 * np.minimum(probs1, 1 - probs2)
+        p_exact = binom.pmf(ranks, N, x)
+        probs1 = binom.cdf(ranks, N, x) - 0.5 * p_exact
+        ps = 2 * np.minimum(probs1, 1 - probs1)
 
         cauchy_vals = np.tan((0.5 - ps) * np.pi)
         p_value = self._cauchy_combination(ps, cauchy_vals, truncate=True)
