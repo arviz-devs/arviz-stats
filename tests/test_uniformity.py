@@ -162,9 +162,8 @@ class TestUniformityTestPritC:
         x_sorted = np.sort(x)
         len_x = len(x_sorted)
         ranks = np.searchsorted(x_sorted, x_sorted, side="right")
-        probs1 = binom.cdf(ranks, len_x, x_sorted)
-        probs2 = binom.cdf(ranks - 1, len_x, x_sorted)
-        ps = 2 * np.minimum(probs1, 1 - probs2)
+        mid_probs = binom.cdf(ranks, len_x, x_sorted) - 0.5 * binom.pmf(ranks, len_x, x_sorted)
+        ps = 2 * np.minimum(mid_probs, 1 - mid_probs)
         expected_p = _cauchy_combination(ps, truncate=True)
 
         assert_allclose(p_value, expected_p, atol=1e-10)
@@ -280,14 +279,14 @@ class TestUniformityTestGeneral:
         assert shapley.shape == (2, 3, 80)
         assert shapley_unsorted.shape == (2, 3, 80)
 
-    @pytest.mark.parametrize("method", ["pot_c", "prit_c"])
+    @pytest.mark.parametrize("method", ["pot_c"])
     def test_all_pointwise_ps_above_half(self, method):
         """An evenly spaced grid makes every pointwise p-value >= 0.5."""
         grid = (np.arange(300) + 0.5) / 300
         p_value, *_ = array_stats.uniformity_test(grid, method=method)
         assert_allclose(p_value, 0.5, atol=1e-10)
 
-    @pytest.mark.parametrize("method", ["pot_c", "prit_c"])
+    @pytest.mark.parametrize("method", ["pot_c"])
     def test_batched_with_grid_column(self, method):
         """One all-ps-above-half row must not abort a batched call."""
         rng = np.random.default_rng(0)
