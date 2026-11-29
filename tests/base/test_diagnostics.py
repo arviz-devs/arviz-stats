@@ -13,6 +13,7 @@ azb = importorskip("arviz_base")
 pd = importorskip("pandas")
 
 from arviz_stats.base import array_stats
+from arviz_stats.base.core import _geyer_ess, _geyer_initial_sequence
 
 # For tests only, recommended value should be closer to 1.01-1.05
 # See discussion in https://github.com/stan-dev/rstan/pull/618
@@ -333,6 +334,32 @@ def test_ess_too_many_probs(rng):
 
 def test_ess_constant():
     assert array_stats.ess(np.ones((4, 100))) == 400
+
+
+def test_geyer_initial_sequence():
+    pairs = np.array([[1, 0.5, 0.7, -0.1], [1, 0, 0.2, 1], [-0.1, 2, 2, 2], [1, np.nan, 1, 1]])
+    np.testing.assert_allclose([_geyer_initial_sequence(row) for row in pairs], [2, 1, 0, 1])
+    assert _geyer_initial_sequence(np.array([])) == 0
+
+
+@pytest.mark.parametrize(
+    ("rho", "expected"),
+    [
+        ([1, 0.6, 0.4, 0.5, 0.5, 0.5, -0.4, -0.9, 0, 0], 5.8),
+        ([1, 0.6, 0.3, -0.8, 0, 0, 0, 0, 0, 0], 2.5),
+        ([1, -1.2, 0, 0, 0, 0, 0, 0, 0, 0], 0),
+        ([1, 0.6, 0.4, 0.5], 0),
+        ([1, 0.6, 0.4, 0.5, 0.5, 0.5], 2.6),
+        ([1, 0.6, 0.4, 0.5, 0.5, 0.5, 0], 4.5),
+    ],
+)
+def test_geyer_ess_truncation(rho, expected):
+    scale = (len(rho) - 1) / len(rho)
+    acov = (1 - scale * (1 - np.array(rho)))[None, :]
+    acov[0, 0] = scale
+    tau, retained_rho = _geyer_ess(acov, 0.0)
+    np.testing.assert_allclose(tau, expected)
+    assert not np.isnan(retained_rho).any()
 
 
 def test_ess_bad_method(rng):

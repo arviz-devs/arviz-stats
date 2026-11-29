@@ -14,7 +14,61 @@ from scipy.stats import circmean
 from arviz_stats.base.stats_utils import round_num
 
 
+def _geyer_initial_sequence(pairs):
+    """Sum the initial positive, monotone sequence of autocorrelation pairs."""
+    total = 0.0
+    previous = np.inf
+    for pair in pairs:
+        if not pair >= 0:
+            break
+        previous = min(previous, pair)
+        total += previous
+    return total
+
+
+def _geyer_ess(acov, chain_mean_term):
+    """Estimate ESS autocorrelation time and return the retained correlations."""
+    n_draw = acov.shape[1]
+    mean_var = np.mean(acov[:, 0]) * n_draw / (n_draw - 1.0)
+    var_plus = mean_var * (n_draw - 1.0) / n_draw + chain_mean_term
+
+    rho = np.zeros(n_draw)
+    rho_even = 1.0
+    rho[0] = rho_even
+    rho_odd = 1.0 - (mean_var - np.mean(acov[:, 1])) / var_plus
+    rho[1] = rho_odd
+
+    t = 1
+    while t < (n_draw - 3) and (rho_even + rho_odd) > 0.0:
+        rho_even = 1.0 - (mean_var - np.mean(acov[:, t + 1])) / var_plus
+        rho_odd = 1.0 - (mean_var - np.mean(acov[:, t + 2])) / var_plus
+        if (rho_even + rho_odd) >= 0:
+            rho[t + 1] = rho_even
+            rho[t + 2] = rho_odd
+        t += 2
+
+    max_t = t - 2
+    if rho_even > 0:
+        rho[max_t + 1] = rho_even
+    pair_sum = 0.0
+    previous = np.inf
+    for i in range(0, max_t, 2):
+        pair = rho[i] + rho[i + 1]
+        if not pair >= 0:
+            break
+        previous = min(previous, pair)
+        pair_sum += previous
+    tau = -1.0 + 2.0 * pair_sum + np.sum(rho[max_t + 1 : max_t + 2])
+    return tau, rho
+
+
 class _CoreBase:
+    _geyer_ess = staticmethod(_geyer_ess)
+
+    @staticmethod
+    def _geyer_initial_sequences(pairs):
+        return np.array([_geyer_initial_sequence(row) for row in pairs])
+
     def fft(self, x):
         return np.fft.fft(x)
 
