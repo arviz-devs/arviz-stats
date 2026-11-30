@@ -50,14 +50,9 @@ def _geyer_ess(acov, chain_mean_term):
     max_t = t - 2
     if rho_even > 0:
         rho[max_t + 1] = rho_even
-    pair_sum = 0.0
-    previous = np.inf
-    for i in range(0, max_t, 2):
-        pair = rho[i] + rho[i + 1]
-        if not pair >= 0:
-            break
-        previous = min(previous, pair)
-        pair_sum += previous
+    pair_end = max(max_t + 1, 0)
+    pairs = rho[:pair_end:2] + rho[1:pair_end:2]
+    pair_sum = _geyer_initial_sequence(pairs)
     tau = -1.0 + 2.0 * pair_sum + np.sum(rho[max_t + 1 : max_t + 2])
     return tau, rho
 
