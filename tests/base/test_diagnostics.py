@@ -488,6 +488,44 @@ def test_split_chain_dims(rng, chains, draws):
     assert split_data.shape == (chains * 2, draws // 2)
 
 
+@pytest.mark.parametrize(
+    "log_draws, excess_index, expected",
+    [
+        (
+            [-1000.0, -10.0, -10.0 + 2**-49, -9.0, -5.0, -1.0, 0.0],
+            0,
+            np.exp(-10.0) * np.expm1(2**-49),
+        ),
+        ([-1001.0, -1000.0, -999.0, -5.0, -2.0, -1.0, 0.0], -1, 1.0),
+    ],
+    ids=["adjacent-log-weights", "wide-log-weight-range"],
+)
+def test_ps_tail_log_weight_exceedances(monkeypatch, log_draws, excess_index, expected):
+    fitted_excesses = []
+
+    def capture_excesses(excesses):
+        fitted_excesses.append(excesses)
+        return np.nan, np.nan
+
+    monkeypatch.setattr(array_stats, "_gpdfit", capture_excesses)
+    array_stats._ps_tail(
+        np.array(log_draws), n_draws=7, n_draws_tail=5, tail="right", log_weights=True
+    )
+    np.testing.assert_allclose(fitted_excesses[0][excess_index], expected, rtol=1e-14, atol=0)
+
+
+@pytest.mark.parametrize("log_p", [False, True])
+def test_pgeneralized_pareto_upper_tail_precision(log_p):
+    expected_log_sf = -2 * np.log1p(5e8)
+    expected = expected_log_sf if log_p else np.exp(expected_log_sf)
+    actual = array_stats.pgeneralized_pareto(1e9, k=0.5, lower_tail=False, log_p=log_p)
+    np.testing.assert_allclose(actual, expected, rtol=1e-14, atol=0)
+
+    if log_p:
+        log_cdf = array_stats.pgeneralized_pareto(1e9, k=0.5, log_p=True)
+        np.testing.assert_allclose(log_cdf, np.log1p(-np.exp(expected_log_sf)), rtol=1e-14, atol=0)
+
+
 def _pareto_pit_vec_test(draws, y_obs, log_weights=None):
     rng = np.random.default_rng(124)
     draws = np.atleast_2d(np.asarray(draws, dtype=float))

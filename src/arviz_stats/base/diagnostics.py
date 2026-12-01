@@ -1232,10 +1232,16 @@ class _DiagnosticsBase(_CoreBase):
 
             if abs(max_tail - min_tail) >= np.finfo(float).eps:
                 if log_weights:
-                    draws_tail = np.exp(draws_tail)
+                    # exp(a) - exp(b) loses precision when a and b are close
+                    with np.errstate(invalid="ignore"):
+                        excess = np.exp(draws_tail) * -np.expm1(cutoff - draws_tail)
+                    # equal -inf weights give nan above; their exceedance is 0
+                    excess = np.where(draws_tail == cutoff, 0.0, excess)
                     cutoff = np.exp(cutoff)
+                else:
+                    excess = draws_tail - cutoff
 
-                khat, sigma = self._gpdfit(draws_tail - cutoff)
+                khat, sigma = self._gpdfit(excess)
 
                 if np.isfinite(khat) and smooth_draws:
                     p = np.arange(0.5, n_draws_tail) / n_draws_tail
@@ -1358,23 +1364,23 @@ class _DiagnosticsBase(_CoreBase):
         if np.isnan(sigma) or sigma <= 0:
             return np.full(q.shape, np.nan)
 
-        z = (q - mu) / sigma
+        z = np.maximum((q - mu) / sigma, 0)
 
         if abs(k) < 1e-15:
-            p = -np.expm1(-z)
+            log_sf = -z
         else:
             with np.errstate(divide="ignore"):
-                p = -np.expm1(np.log1p(np.maximum(k * z, -1)) / -k)
-
-        p = np.clip(p, 0, 1)
+                log_sf = -np.log1p(np.maximum(k * z, -1)) / k
 
         if not lower_tail:
-            p = 1 - p
+            return log_sf if log_p else np.exp(log_sf)
 
-        if log_p:
-            p = np.log(p)
+        cdf = -np.expm1(log_sf)
+        if not log_p:
+            return cdf
 
-        return p
+        with np.errstate(divide="ignore"):
+            return np.where(log_sf < -np.log(2), np.log1p(-np.exp(log_sf)), np.log(cdf))[()]
 
     def _power_scale_sense(self, ary, lower_w, upper_w, lower_alpha, upper_alpha):
         """Compute power-scaling sensitivity by finite difference second derivative of CJS."""
