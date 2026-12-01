@@ -180,6 +180,7 @@ class NumbaArray(BaseArray):
         }.get(bw, bw)
         adaptive = kwargs.get("adaptive", False)
 
+        # pylint: disable=no-value-for-parameter
         return self.kde_ufunc(ary, np.empty(grid_len), circular, bw, adaptive)
 
 
