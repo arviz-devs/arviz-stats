@@ -4,10 +4,10 @@
 import numpy as np
 import pytest
 
-from .helpers import importorskip
+from .helpers import create_model, importorskip
 
 xr = importorskip("xarray")
-azb = importorskip("arviz_base")
+importorskip("arviz_base")
 
 
 from arviz_stats.manipulation import thin, weight_predictions
@@ -122,11 +122,10 @@ def test_thin_invalid_factor(datatree):
 
 
 def test_weight_predictions_preserves_coords():
-    dt = azb.load_arviz_data("centered_eight")
-
-    # Add NON-index coordinate to all groups
-    dt = dt.map_over_datasets(
-        lambda ds: ds.assign_coords(school=("school", ["a", "b", "c", "d", "e", "f", "g", "h"]))
+    dt = create_model().map_over_datasets(
+        lambda ds: ds.assign_coords(obs_dim=list("abcdefgh"))
+        if "obs_dim" in ds.dims
+        else ds
     )
 
     out = weight_predictions([dt, dt])
