@@ -59,6 +59,17 @@ class TestShapleyMean:
         assert len(result) == 5
         assert np.all(np.isfinite(result))
 
+    def test_batched_values(self):
+        x = np.array([[[1.0, 2.0], [3.0, 5.0]], [[-1.0, 1.0], [0.0, 0.0]]])
+        expected = np.array([[[0.25, 1.25], [1.0, 3.0]], [[-1.0, 1.0], [0.0, 0.0]]])
+        assert_allclose(array_stats._shapley_mean(x), expected)
+
+    @pytest.mark.parametrize("shape", [(3, 0), (3, 1), (0, 1), (0, 2)])
+    def test_batched_empty_and_singleton(self, shape):
+        result = array_stats._shapley_mean(np.ones(shape))
+        assert result.shape == shape
+        assert_allclose(result, np.zeros(shape))
+
 
 class TestCauchyCombination:
     """Tests for the Cauchy combination logic embedded in the test functions."""
