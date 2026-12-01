@@ -231,7 +231,7 @@ def loo_expectations(
         input_core_dims=[sample_dims, sample_dims],
         output_core_dims=[[]],
         exclude_dims=set(sample_dims),
-        kwargs={"kind": kind},
+        kwargs={"kind": kind, "r_eff": r_eff},
         vectorize=True,
         dask="parallelized",
         output_dtypes=[float],
@@ -433,6 +433,7 @@ def _get_function_khat(
     values,
     log_weights,
     kind,
+    r_eff,
 ):
     """Compute function-specific k-hat diagnostics for LOO expectations.
 
@@ -444,6 +445,9 @@ def _get_function_khat(
         Raw log weights from PSIS, raveled across sample dimensions.
     kind : str
         Type of expectation being computed ('mean', 'median', 'var', 'sd', 'quantile').
+    r_eff : float
+        Relative MCMC efficiency, ``ess / n``. It sets the number of tail draws used in the
+        Pareto fits, so they match the tail used by PSIS.
 
     Returns
     -------
@@ -457,7 +461,7 @@ def _get_function_khat(
     # Get right tail khat
     try:
         khat_r_da = r_theta_da.azstats.pareto_khat(
-            sample_dims="sample", tail="right", log_weights=False
+            sample_dims="sample", r_eff=r_eff, tail="right", log_weights=False
         )
         khat_r = khat_r_da.item()
     except ValueError:
@@ -481,7 +485,7 @@ def _get_function_khat(
 
     try:
         khat_hr_da = hr_theta_da.azstats.pareto_khat(
-            sample_dims="sample", tail="both", log_weights=False
+            sample_dims="sample", r_eff=r_eff, tail="both", log_weights=False
         )
         khat_hr = khat_hr_da.item()
     except ValueError:
