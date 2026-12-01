@@ -366,6 +366,7 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
 
     def bfmi(self, ary, chain_axis=-2, draw_axis=-1):
         """Calculate the estimated Bayesian fraction of missing information."""
+        no_chain = chain_axis is None
         ary, chain_axis, draw_axis = process_chain_none(ary, chain_axis, draw_axis)
         ary, _ = process_ary_axes(ary, [chain_axis, draw_axis])
         bfmi_ufunc = make_ufunc(
@@ -375,7 +376,10 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
             n_dims=2,
             ravel=False,
         )
-        return bfmi_ufunc(ary, out_shape=(ary.shape[-2],))
+        bfmi_array = bfmi_ufunc(ary, out_shape=(ary.shape[-2],))
+        if no_chain:
+            return bfmi_array[..., 0]
+        return bfmi_array
 
     def pareto_khat(
         self, ary, chain_axis=-2, draw_axis=-1, r_eff=None, tail="both", log_weights=False
