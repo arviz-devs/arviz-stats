@@ -1,6 +1,10 @@
 """Test metrics."""
 
 # pylint: disable=redefined-outer-name
+import os
+import subprocess
+import sys
+
 import numpy as np
 import pytest
 from numpy.testing import assert_almost_equal, assert_array_almost_equal
@@ -341,6 +345,30 @@ def test_kl_divergence_custom_seed(fake_dt):
     result1 = kl_divergence(fake_dt, fake_dt, random_seed=42)
     result2 = kl_divergence(fake_dt, fake_dt, random_seed=42)
     assert_almost_equal(result1, result2)
+
+
+def test_kl_divergence_same_across_processes():
+    # The variables must be ordered the same way in every Python process.
+    # Ordering them by string hash made the result depend on PYTHONHASHSEED.
+    code = (
+        "import numpy as np\n"
+        "from arviz_base import from_dict\n"
+        "from arviz_stats import kl_divergence\n"
+        "rng = np.random.default_rng(0)\n"
+        "d1 = rng.multivariate_normal([0, 0], [[1, 0.9], [0.9, 1]], size=(4, 250))\n"
+        "d2 = rng.normal(size=(4, 250, 2))\n"
+        "p = from_dict({'posterior': {'a': d1[..., 0], 'b': d1[..., 1]}})\n"
+        "q = from_dict({'posterior': {'a': d2[..., 0], 'b': d2[..., 1]}})\n"
+        "print(repr(kl_divergence(p, q, round_to='none')))\n"
+    )
+    results = set()
+    for hash_seed in ["0", "1", "2", "3"]:
+        env = {**os.environ, "PYTHONHASHSEED": hash_seed}
+        out = subprocess.run(
+            [sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True
+        )
+        results.add(out.stdout.strip())
+    assert len(results) == 1, results
 
 
 def test_kl_divergence_not_shared_vars(fake_dt):

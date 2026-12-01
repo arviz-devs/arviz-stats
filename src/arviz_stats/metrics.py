@@ -580,7 +580,10 @@ def _prepare_distribution_pair(
         random_seed=random_seed,
     )
 
-    shared_var_names = set(dist1.data_vars) & set(dist2.data_vars)
+    # Keep the variable order of data1. A set intersection would order the
+    # variables by string hash, which differs between Python processes, and the
+    # KL estimate depends on the column order through its jitter.
+    shared_var_names = [name for name in dist1.data_vars if name in dist2.data_vars]
     if not shared_var_names:
         raise ValueError(
             "No shared variable names found between the two datasets. "
@@ -588,7 +591,7 @@ def _prepare_distribution_pair(
         )
 
     if var_names is None:
-        var_names = list(shared_var_names)
+        var_names = shared_var_names
         dist1, dist2 = dist1[var_names], dist2[var_names]
 
     dist1 = dataset_to_dataarray(dist1, sample_dims=["sample"])
