@@ -677,3 +677,77 @@ def test_ess_sd_scale_invariance():
     ess_base = array_stats.ess(base, method="sd", chain_axis=0, draw_axis=1)
     ess_small = array_stats.ess(small, method="sd", chain_axis=0, draw_axis=1)
     np.testing.assert_allclose(ess_small, ess_base)
+
+
+def test_ps_tail_log_weights_close_tail_precision():
+    log_cutoff = -10.0
+    offsets = np.arange(1, 20) * 2.0**-49
+    ary = np.r_[np.full(50, -20.0), log_cutoff, log_cutoff + offsets, 0.0]
+    _, khat = array_stats._ps_tail(
+        ary, len(ary), 20, smooth_draws=False, tail="right", log_weights=True
+    )
+    ref_tail = np.exp(log_cutoff) * np.expm1(np.r_[offsets, 0.0 - log_cutoff])
+    khat_ref, _ = array_stats._gpdfit(ref_tail)
+    np.testing.assert_allclose(khat, khat_ref, rtol=1e-12)
+
+    log_close = log_cutoff + 2.0**-49
+    ref_exceedance = np.exp(log_cutoff) * np.expm1(log_close - log_cutoff)
+    np.testing.assert_allclose(
+        array_stats._log_weight_exceedances(np.array([log_close]), log_cutoff),
+        np.array([ref_exceedance]),
+        rtol=1e-14,
+    )
+
+
+def test_ps_tail_log_weights_equal_neg_inf():
+    res_scalar = array_stats._log_weight_exceedances(-np.inf, -np.inf)
+    assert res_scalar == 0.0
+    assert not np.isnan(res_scalar)
+
+    res_arr = array_stats._log_weight_exceedances(np.array([-np.inf, -np.inf]), -np.inf)
+    np.testing.assert_array_equal(res_arr, np.array([0.0, 0.0]))
+    assert not np.any(np.isnan(res_arr))
+
+
+def test_ps_tail_log_weights_neg_inf_cutoff():
+    draws_finite = np.array([-3.0, -2.0, -1.0])
+    res_finite = array_stats._log_weight_exceedances(draws_finite, -np.inf)
+    assert not np.any(np.isnan(res_finite))
+    np.testing.assert_allclose(res_finite, np.exp(draws_finite), rtol=1e-14)
+
+    draws_mixed = np.array([-np.inf, -1.0])
+    res_mixed = array_stats._log_weight_exceedances(draws_mixed, -np.inf)
+    assert not np.any(np.isnan(res_mixed))
+    np.testing.assert_allclose(res_mixed, np.array([0.0, np.exp(-1.0)]), rtol=1e-14)
+
+
+def test_pgeneralized_pareto_upper_tail_precision():
+    log_p = array_stats.pgeneralized_pareto(1e9, k=0.5, lower_tail=False, log_p=True)
+    np.testing.assert_allclose(log_p, -40.060237, atol=1e-6)
+
+    p = array_stats.pgeneralized_pareto(1e9, k=0.5, lower_tail=False, log_p=False)
+    assert p > 0.0
+    np.testing.assert_allclose(p, np.exp(-2.0 * np.log1p(0.5e9)), rtol=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("q", "mu", "sigma", "k", "lower_tail", "log_p", "expected"),
+    [
+        (-1.0, 0.0, 1.0, 0.0, True, False, 0.0),
+        (1.0, 0.0, 1.0, 0.0, True, False, 0.6321205588285577),
+        (1.0, 0.0, 1.0, 0.0, False, True, -1.0),
+        (2.0, 1.0, 2.0, 0.5, True, False, 0.36),
+        (2.0, 1.0, 2.0, 0.5, True, True, -1.0216512475319814),
+        (2.0, 1.0, 2.0, 0.5, False, False, 0.64),
+        (2.0, 1.0, 2.0, 0.5, False, True, -0.4462871026284195),
+        (1.0, 0.0, 1.0, -0.5, True, False, 0.75),
+        (1.0, 0.0, 1.0, -0.5, True, True, -0.2876820724517809),
+        (3.0, 0.0, 1.0, -0.5, True, False, 1.0),
+        (3.0, 0.0, 1.0, -0.5, False, True, -np.inf),
+    ],
+)
+def test_pgeneralized_pareto_existing_values(q, mu, sigma, k, lower_tail, log_p, expected):
+    result = array_stats.pgeneralized_pareto(
+        q, mu=mu, sigma=sigma, k=k, lower_tail=lower_tail, log_p=log_p
+    )
+    np.testing.assert_allclose(result, expected, rtol=1e-12)
