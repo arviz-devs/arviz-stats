@@ -343,6 +343,12 @@ class TestMchainUniformity:
         assert np.median(tau_iid) < 1.5
         assert np.median(tau_ar) > 5
 
+    def test_geyer_taus_lag_cap_and_constant_indicators(self):
+        chain = np.array([0.0, 1.0, 0.0, 1.0])
+        z = np.array([0.0, 0.5, 1.0])
+        assert_allclose(array_stats._geyer_taus(chain, z, 2), [-0.5, -0.5, 1])
+        assert_allclose(array_stats._geyer_taus(chain, z, 3), [0, 0, 1], atol=1e-14)
+
     def test_autocorrelation_correction(self, monkeypatch):
         """Autocorrelated but exchangeable chains must not be flagged as non-uniform."""
         rng = np.random.default_rng(3)

@@ -11,7 +11,7 @@ xr = importorskip("xarray")
 
 from numpy.testing import assert_allclose, assert_almost_equal, assert_array_equal
 
-from arviz_stats import loo_expectations, loo_metrics, loo_r2
+from arviz_stats import loo, loo_expectations, loo_metrics, loo_r2
 from arviz_stats.loo.loo_helper import _get_r_eff
 from arviz_stats.utils import get_log_likelihood_dataset
 
@@ -85,6 +85,21 @@ def test_loo_expectations_khat(centered_eight, datatree, kind):
     if np.any(khat_check.values > good_k):
         with pytest.warns(UserWarning, match="Estimated shape parameter of Pareto distribution"):
             loo_expectations(datatree, var_name="y", kind=kind, probs=probs)
+
+
+def test_loo_expectations_khat_median(centered_eight):
+    loo_data = loo(centered_eight, pointwise=True)
+    _, khat = loo_expectations(centered_eight, kind="median")
+
+    assert_allclose(khat.values, loo_data.pareto_k.values)
+
+
+def test_loo_expectations_khat_mean(centered_eight):
+    data = centered_eight.sel(chain=[0])
+    _, khat = loo_expectations(data, kind="mean")
+    expected = [0.269627, 0.345691, 0.360235, 0.624832, 0.281765, 0.299141, 0.481000, 0.257069]
+
+    assert_allclose(khat.values, expected, rtol=1e-5)
 
 
 @pytest.mark.parametrize("kind", ["median", "sd"])

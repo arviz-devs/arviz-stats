@@ -5,7 +5,6 @@ import math
 import warnings
 
 import numpy as np
-from scipy.fft import irfft, next_fast_len, rfft
 from scipy.optimize import brentq
 from scipy.signal import convolve, convolve2d
 from scipy.signal.windows import gaussian
@@ -1015,8 +1014,7 @@ class _DensityBase(_CoreBase):
         w_shapley_vals[valid] = self._shapley_mean(w_cauchy_vals[valid])
         return p_value, b_shapley_vals, w_shapley_vals
 
-    @staticmethod
-    def _geyer_taus(chain, z, max_lag):
+    def _geyer_taus(self, chain, z, max_lag):
         """Estimate Geyer autocorrelation times for each threshold indicator."""
         n = len(chain)
         counts = np.searchsorted(np.sort(chain), z, side="right")
@@ -1025,17 +1023,24 @@ class _DensityBase(_CoreBase):
         tau = np.ones(len(unique_counts))
         active = ~constant
         if active.any():
-            indicators = (chain[None, :] <= z[first[active], None]).astype(float)
-            indicators -= unique_counts[active, None] / n
-            n_fft = next_fast_len(2 * n - 1)
-            transformed = rfft(indicators, n=n_fft, axis=1)
-            covariance = np.asarray(irfft(transformed * transformed.conj(), n=n_fft, axis=1))
-            rho = covariance[:, : max_lag + 1] / covariance[:, :1]
+            thresholds = z[first[active]]
+            k = unique_counts[active]
+            p = k / n
+            q = (n - k) / n
             pair_count = (max_lag + 1) // 2
-            pairs = rho[:, : 2 * pair_count : 2] + rho[:, 1 : 2 * pair_count : 2]
-            positive = np.logical_and.accumulate(pairs >= 0, axis=1)
-            monotone = np.minimum.accumulate(pairs, axis=1)
-            tau[active] = -1 + 2 * np.where(positive, monotone, 0).sum(axis=1)
+            rho = np.empty((len(k), 2 * pair_count))
+            if pair_count:
+                rho[:, 0] = 1
+            for lag in range(1, 2 * pair_count):
+                maxima = np.sort(np.maximum(chain[:-lag], chain[lag:]))
+                joint = np.searchsorted(maxima, thresholds, side="right")
+                left = k - np.searchsorted(np.sort(chain[-lag:]), thresholds, side="right")
+                right = k - np.searchsorted(np.sort(chain[:lag]), thresholds, side="right")
+                neither = n - lag - left - right + joint
+                covariance = joint * q**2 - (left + right - 2 * joint) * p * q + neither * p**2
+                rho[:, lag] = covariance / (k * q)
+            pairs = rho[:, ::2] + rho[:, 1::2]
+            tau[active] = -1 + 2 * self._geyer_initial_sequences(pairs)
         return tau[inverse]
 
     def _cauchy_combination(self, ps, cauchy_vals, truncate):

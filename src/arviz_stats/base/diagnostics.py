@@ -148,46 +148,12 @@ class _DiagnosticsBase(_CoreBase):
         n_chain, n_draw = ary.shape
         acov = self.autocov(ary, axis=1)
         chain_mean = ary.mean(axis=1)
-        mean_var = np.mean(acov[:, 0]) * n_draw / (n_draw - 1.0)
-        var_plus = mean_var * (n_draw - 1.0) / n_draw
-        if n_chain > 1:
-            var_plus += np.var(chain_mean, axis=None, ddof=1)
-
-        rho_hat_t = np.zeros(n_draw)
-        rho_hat_even = 1.0
-        rho_hat_t[0] = rho_hat_even
-        rho_hat_odd = 1.0 - (mean_var - np.mean(acov[:, 1])) / var_plus
-        rho_hat_t[1] = rho_hat_odd
-
-        # Geyer's initial positive sequence
-        t = 1
-        while t < (n_draw - 3) and (rho_hat_even + rho_hat_odd) > 0.0:
-            rho_hat_even = 1.0 - (mean_var - np.mean(acov[:, t + 1])) / var_plus
-            rho_hat_odd = 1.0 - (mean_var - np.mean(acov[:, t + 2])) / var_plus
-            if (rho_hat_even + rho_hat_odd) >= 0:
-                rho_hat_t[t + 1] = rho_hat_even
-                rho_hat_t[t + 2] = rho_hat_odd
-            t += 2
-
-        max_t = t - 2
-        # improve estimation
-        if rho_hat_even > 0:
-            rho_hat_t[max_t + 1] = rho_hat_even
-        # Geyer's initial monotone sequence
-        t = 1
-        while t <= max_t - 2:
-            if (rho_hat_t[t + 1] + rho_hat_t[t + 2]) > (rho_hat_t[t - 1] + rho_hat_t[t]):
-                rho_hat_t[t + 1] = (rho_hat_t[t - 1] + rho_hat_t[t]) / 2.0
-                rho_hat_t[t + 2] = rho_hat_t[t + 1]
-            t += 2
-
+        chain_mean_term = np.var(chain_mean, axis=None, ddof=1) if n_chain > 1 else 0.0
+        tau_hat, rho_hat = self._geyer_ess(acov, chain_mean_term)
         ess = n_chain * n_draw
-        tau_hat = (
-            -1.0 + 2.0 * np.sum(rho_hat_t[: max_t + 1]) + np.sum(rho_hat_t[max_t + 1 : max_t + 2])
-        )
         tau_hat = max(tau_hat, 1 / np.log10(ess))
         ess = (1 if relative else ess) / tau_hat
-        if np.isnan(rho_hat_t).any():
+        if np.isnan(rho_hat).any():
             ess = np.nan
         return ess
 
