@@ -1161,13 +1161,6 @@ class _DiagnosticsBase(_CoreBase):
 
         return n_draws_tail
 
-    @staticmethod
-    def _log_weight_exceedances(log_draws_tail, log_cutoff):
-        """Compute tail exceedances from log-weights without cancellation."""
-        with np.errstate(invalid="ignore"):
-            exceedances = np.exp(log_cutoff) * np.expm1(log_draws_tail - log_cutoff)
-        return np.where(np.isneginf(log_cutoff), np.exp(log_draws_tail), exceedances)
-
     def _ps_tail(
         self, ary, n_draws, n_draws_tail, smooth_draws=False, tail="both", log_weights=False
     ):
@@ -1239,7 +1232,7 @@ class _DiagnosticsBase(_CoreBase):
 
             if abs(max_tail - min_tail) >= np.finfo(float).eps:
                 if log_weights:
-                    exceedances = self._log_weight_exceedances(draws_tail, cutoff)
+                    exceedances = -np.exp(draws_tail) * np.expm1(cutoff - draws_tail)
                     cutoff = np.exp(cutoff)
                 else:
                     exceedances = draws_tail - cutoff
@@ -1370,27 +1363,22 @@ class _DiagnosticsBase(_CoreBase):
         z = (q - mu) / sigma
 
         if k == 0:
-            log_sf = np.where(z <= 0, 0.0, -z)
+            log_sf = -z
         else:
-            with np.errstate(divide="ignore", invalid="ignore"):
-                log_sf = np.where(
-                    z <= 0,
-                    0.0,
-                    np.log1p(np.maximum(k * z, -1.0)) / -k,
-                )
+            with np.errstate(divide="ignore"):
+                log_sf = np.log1p(np.maximum(k * z, -1)) / -k
 
-        if not lower_tail:
-            return log_sf if log_p else np.exp(log_sf)
+        log_sf = np.minimum(log_sf, 0)
 
-        if not log_p:
-            return -np.expm1(log_sf) + 0.0
+        if lower_tail:
+            p = -np.expm1(log_sf)
+            if log_p:
+                with np.errstate(divide="ignore"):
+                    p = np.log(p)
+        else:
+            p = log_sf if log_p else np.exp(log_sf)
 
-        with np.errstate(divide="ignore"):
-            return np.where(
-                log_sf > -np.log(2.0),
-                np.log(-np.expm1(log_sf)),
-                np.log1p(-np.exp(log_sf)) + 0.0,
-            )
+        return p
 
     def _power_scale_sense(self, ary, lower_w, upper_w, lower_alpha, upper_alpha):
         """Compute power-scaling sensitivity by finite difference second derivative of CJS."""
