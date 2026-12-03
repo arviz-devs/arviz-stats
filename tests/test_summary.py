@@ -406,7 +406,7 @@ def test_build_fmt_map_and_edge_cases():
     assert result["mean"] == {
         "a": "111.11",
         "bb": "0",
-        "ccc": "5.43e+08",
+        "ccc": "5.432e+08",
         "d": "inf",
         "e": "nan",
     }
@@ -419,6 +419,23 @@ def test_build_fmt_map_and_edge_cases():
     res_nz = _build_fmt_map(df_nan_zero, round_val=2)
     assert res_nz["mcse_mean"] == {"a": "nan", "b": "0"}
     assert res_nz["mean"] == {"a": "3.14", "b": "3"}
+
+
+def test_build_fmt_map_large_values_use_mcse_precision():
+    df = pd.DataFrame(
+        {
+            "mean": [6.2345678e7, 6.23e7, -5.4321e8, 5.0],
+            "mcse_mean": [5.0, 1e6, 2.1234e5, 10.0],
+        },
+        index=["fine", "coarse", "neg", "zero_rounded"],
+    )
+    result = _build_fmt_map(df, round_val=2)
+    assert result["mean"] == {
+        "fine": "6.234568e+07",
+        "coarse": "6.2e+07",
+        "neg": "-5.432e+08",
+        "zero_rounded": "0",
+    }
 
 
 def test_summary_data_frame_methods():
