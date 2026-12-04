@@ -4,7 +4,7 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
-from scipy.stats import beta, binom, expon, rankdata
+from scipy.stats import beta, binom, expon, hypergeom, rankdata
 
 from arviz_stats.base import array_stats
 
@@ -318,6 +318,15 @@ class TestUniformityTestGeneral:
 
 class TestMchainUniformity:
     """Tests for the multi-chain uniformity test."""
+
+    @pytest.mark.parametrize(
+        "pop_size,successes,n_draws",
+        [(4, 2, 1), (400, 43, 100), (400, 198, 100), (400, 356, 100), (4000, 1998, 1000)],
+    )
+    def test_hypergeom_pmf_row(self, pop_size, successes, n_draws):
+        actual = array_stats._hypergeom_pmf_row(pop_size, successes, n_draws)
+        expected = hypergeom.pmf(np.arange(n_draws + 1), pop_size, successes, n_draws)
+        assert_allclose(actual, expected, rtol=1e-10, atol=1e-300)
 
     def test_basic_shape(self):
         rng = np.random.default_rng(42)

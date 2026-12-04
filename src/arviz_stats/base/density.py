@@ -1029,8 +1029,6 @@ class _DensityBase(_CoreBase):
         support_low = max(0, n_draws - (pop_size - successes))
         support_high = min(n_draws, successes)
         pmf = np.zeros(n_draws + 1)
-        if support_high < support_low:
-            return pmf
 
         mode = int(np.floor((n_draws + 1) * (successes + 1) / (pop_size + 2)))
         mode = min(max(mode, support_low), support_high)
