@@ -378,7 +378,7 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         )
         bfmi_array = bfmi_ufunc(ary, out_shape=(ary.shape[-2],))
         if no_chain:
-            return bfmi_array[..., 0]
+            bfmi_array = bfmi_array[..., 0]
         return bfmi_array
 
     def pareto_khat(
