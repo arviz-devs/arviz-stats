@@ -97,6 +97,30 @@ class SamplingWrapper:
         """
         raise NotImplementedError("sel_observations method must be implemented for each subclass")
 
+    def isel_observations(self, idx):
+        """Select a subset of the observations in idata_orig using positional indices.
+
+        **Not implemented**: This method is optional. SamplingWrapper subclasses can implement
+        it when positional selection (like :meth:`xarray:xarray.DataArray.isel`) is needed,
+        for example when coordinate labels are duplicated.
+
+        Parameters
+        ----------
+        idx : dict of {str: int}
+            Mapping from observation dimension names to positional integer indices
+            to separate from the rest of the observed data.
+
+        Returns
+        -------
+        modified_observed_data
+            Observed data whose positional index is *not* ``idx``
+        excluded_observed_data
+            Observed data whose positional index is ``idx``
+        """
+        raise NotImplementedError(
+            "isel_observations method must be implemented for each subclass that uses it"
+        )
+
     def sample(self, modified_observed_data):
         """Sample ``self.model`` on the ``modified_observed_data`` subset.
 
@@ -245,6 +269,7 @@ class SamplingWrapper:
         """
         supported_methods = (
             "sel_observations",
+            "isel_observations",
             "sample",
             "get_inference_data",
             "log_likelihood__i",

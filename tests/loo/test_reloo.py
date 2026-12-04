@@ -402,3 +402,139 @@ def test_reloo_repeated_obs_labels(non_centered_eight):
     assert_allclose(result.elpd_i.values[5], -1.0)
     assert_allclose(result.elpd_i.values[1], loo_orig.elpd_i.values[1])
     assert_allclose(result.log_weights.isel(school=1), loo_orig.log_weights.isel(school=1))
+
+
+def test_reloo_requires_sel_or_isel(non_centered_eight):
+    class MissingSelWrapper(SamplingWrapper):  # pylint: disable=abstract-method
+        def sample(self, modified_observed_data):
+            return None
+
+        def get_inference_data(self, fitted_model):
+            return self.idata_orig
+
+        def log_likelihood__i(self, excluded_obs, idata__i):
+            return xr.full_like(idata__i.posterior["mu"], -1.0)
+
+    wrapper = MissingSelWrapper(model=None, idata_orig=non_centered_eight)
+    with pytest.raises(TypeError, match="does not implement all methods required"):
+        reloo(wrapper)
+
+
+@pytest.mark.filterwarnings("ignore:Estimated shape parameter:UserWarning")
+def test_reloo_isel_observations_only_1d(non_centered_eight):
+    seen_indices = []
+
+    class IselOnlyWrapper(SamplingWrapper):  # pylint: disable=abstract-method
+        def isel_observations(self, idx):
+            seen_indices.append(idx)
+            obs = self.idata_orig.observed_data["obs"]
+            return obs.drop_isel(**idx), obs.isel(**idx)
+
+        def sample(self, modified_observed_data):
+            return None
+
+        def get_inference_data(self, fitted_model):
+            return self.idata_orig
+
+        def log_likelihood__i(self, excluded_obs, idata__i):
+            return xr.full_like(idata__i.posterior["mu"], -1.5)
+
+    data = non_centered_eight.copy()
+    data["log_likelihood"] = data.log_likelihood.to_dataset().assign_coords(
+        school=["a", "b", "c", "d"] * 2
+    )
+    loo_orig = loo(data, pointwise=True)
+    loo_orig.pareto_k.values[:] = [0.1, 0.1, 0.1, 0.1, 0.1, 0.9, 0.1, 0.1]
+
+    result = reloo(IselOnlyWrapper(model=None, idata_orig=data), loo_orig=loo_orig, k_threshold=0.7)
+
+    assert seen_indices == [{"school": 5}]
+    assert result.pareto_k.values[5] == 0.0
+    assert_allclose(result.elpd_i.values[5], -1.5)
+    assert_allclose(result.elpd_i.values[1], loo_orig.elpd_i.values[1])
+
+
+@pytest.mark.filterwarnings("ignore:Estimated shape parameter:UserWarning")
+def test_reloo_isel_observations_2d_duplicate_labels(mock_2d_data):
+    seen_indices = []
+
+    class Isel2DWrapper(SamplingWrapper):  # pylint: disable=abstract-method
+        def isel_observations(self, idx):
+            seen_indices.append(idx)
+            obs = self.idata_orig.observed_data["y_obs"]
+            return obs.isel(school=idx["school"]), obs.isel(**idx)
+
+        def sample(self, modified_observed_data):
+            return None
+
+        def get_inference_data(self, fitted_model):
+            return self.idata_orig
+
+        def log_likelihood__i(self, excluded_obs, idata__i):
+            posterior = idata__i.posterior
+            return xr.DataArray(
+                np.full((posterior.sizes["chain"], posterior.sizes["draw"]), -2.0),
+                dims=["chain", "draw"],
+                coords={"chain": posterior.chain, "draw": posterior.draw},
+            )
+
+    data = mock_2d_data.copy()
+    dup_schools = ["s0", "s0", "s1"]
+    dup_meas = ["m0", "m1", "m0", "m1"]
+    data["log_likelihood"] = data.log_likelihood.to_dataset().assign_coords(
+        school=dup_schools, measurement=dup_meas
+    )
+    data["observed_data"] = data.observed_data.to_dataset().assign_coords(
+        school=dup_schools, measurement=dup_meas
+    )
+
+    loo_orig = loo(data, pointwise=True, var_name="log_lik")
+    loo_orig.pareto_k.values[:] = 0.1
+    loo_orig.pareto_k.values[0, 2] = 0.9
+    loo_orig.pareto_k.values[1, 0] = 0.85
+
+    result = reloo(
+        Isel2DWrapper(model=None, idata_orig=data),
+        loo_orig=loo_orig,
+        var_name="log_lik",
+        k_threshold=0.7,
+    )
+
+    assert seen_indices == [{"school": 0, "measurement": 2}, {"school": 1, "measurement": 0}]
+    assert result.pareto_k.values[0, 2] == 0.0
+    assert result.pareto_k.values[1, 0] == 0.0
+    assert result.pareto_k.values[0, 0] == 0.1
+    assert result.pareto_k.values[1, 2] == 0.1
+    assert_allclose(result.elpd_i.values[0, 2], -2.0)
+    assert_allclose(result.elpd_i.values[1, 0], -2.0)
+
+
+@pytest.mark.filterwarnings("ignore:Estimated shape parameter:UserWarning")
+def test_reloo_prefers_isel_over_sel(non_centered_eight):
+    calls = []
+
+    class DualWrapper(SamplingWrapper):  # pylint: disable=abstract-method
+        def sel_observations(self, idx):
+            calls.append(("sel", idx))
+            obs = self.idata_orig.observed_data["obs"]
+            return obs.drop_isel(school=idx), obs.isel(school=idx)
+
+        def isel_observations(self, idx):
+            calls.append(("isel", idx))
+            obs = self.idata_orig.observed_data["obs"]
+            return obs.drop_isel(**idx), obs.isel(**idx)
+
+        def sample(self, modified_observed_data):
+            return None
+
+        def get_inference_data(self, fitted_model):
+            return self.idata_orig
+
+        def log_likelihood__i(self, excluded_obs, idata__i):
+            return xr.full_like(idata__i.posterior["mu"], -1.0)
+
+    loo_orig = loo(non_centered_eight, pointwise=True)
+    loo_orig.pareto_k.values[:] = [0.1, 0.9, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]
+
+    reloo(DualWrapper(model=None, idata_orig=non_centered_eight), loo_orig=loo_orig, k_threshold=0.7)
+    assert calls == [("isel", {"school": 1})]

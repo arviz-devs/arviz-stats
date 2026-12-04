@@ -139,8 +139,12 @@ def reloo(
             "See the SamplingWrapper documentation for implementation details."
         )
 
-    required_methods = ["sel_observations", "sample", "get_inference_data", "log_likelihood__i"]
+    has_isel = not wrapper.check_implemented_methods(["isel_observations"])
+    has_sel = not wrapper.check_implemented_methods(["sel_observations"])
+    required_methods = ["sample", "get_inference_data", "log_likelihood__i"]
     not_implemented = wrapper.check_implemented_methods(required_methods)
+    if not has_isel and not has_sel:
+        not_implemented.insert(0, "sel_observations (or isel_observations)")
 
     if not_implemented:
         raise TypeError(
@@ -239,11 +243,11 @@ def reloo(
     refitted_obs = []
     for i, _ in enumerate(bad_obs_flat_indices):
         if len(obs_dims) == 1:
-            obs_idx = bad_obs_indices[i]
+            obs_idx = int(bad_obs_indices[i])
             obs_idx_dict = {obs_dims[0]: obs_idx}
             sel_idx = obs_idx
         else:
-            obs_idx = bad_obs_indices[i]
+            obs_idx = [int(idx) for idx in bad_obs_indices[i]]
             obs_idx_dict = dict(zip(obs_dims, obs_idx))
             sel_idx = {}
             for j, dim in enumerate(obs_dims):
@@ -253,7 +257,10 @@ def reloo(
         log_lik_i = log_likelihood.isel(obs_idx_dict)
         hat_lpd_i = logsumexp(log_lik_i, dims=sample_dims, b=1 / n_samples).item()
 
-        new_obs, excluded_obs = wrapper.sel_observations(sel_idx)
+        if has_isel:
+            new_obs, excluded_obs = wrapper.isel_observations(obs_idx_dict)
+        else:
+            new_obs, excluded_obs = wrapper.sel_observations(sel_idx)
         fit = wrapper.sample(new_obs)
         idata_idx = wrapper.get_inference_data(fit)
         log_lik_idx = wrapper.log_likelihood__i(excluded_obs, idata_idx)
