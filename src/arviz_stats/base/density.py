@@ -9,9 +9,14 @@ from scipy.optimize import brentq
 from scipy.signal import convolve, convolve2d
 from scipy.signal.windows import gaussian
 from scipy.sparse import coo_array
-from scipy.special import betainc, ive  # pylint: disable=no-name-in-module
-from scipy.special._ufuncs import _hypergeom_cdf, _hypergeom_pmf
-from scipy.stats import binom, norm
+from scipy.special import (  # pylint: disable=no-name-in-module
+    betainc,
+    gammaln,
+    ive,
+    ndtr,
+    ndtri,
+)
+from scipy.stats import binom
 
 from arviz_stats.base.core import _CoreBase
 
@@ -844,15 +849,15 @@ class _DensityBase(_CoreBase):
 
     @staticmethod
     def _shapley_mean(values):
-        """Compute closed-form Shapley contributions for mean-aggregation."""
-        n = len(values)
+        """Compute closed-form Shapley contributions along the last axis."""
+        n = values.shape[-1]
         if n == 0:
             return values.copy()
         if n == 1:
-            return np.zeros(1)
+            return np.zeros(values.shape)
 
         harmonic_n = np.sum(1.0 / np.arange(1, n + 1))
-        sum_values = np.sum(values)
+        sum_values = np.sum(values, axis=-1, keepdims=True)
         mean_others = (sum_values - values) / (n - 1)
 
         return (values / n) + ((harmonic_n - 1) / n) * (values - mean_others)
@@ -966,7 +971,6 @@ class _DensityBase(_CoreBase):
         if n_chains < 2:
             raise ValueError("_mtc_c requires at least 2 chains for a multi-chain test.")
 
-        n_chains, n_draws = ary.shape
         max_lag = min(100, n_draws - 1)
         z = np.arange(1, n_draws + 1) / (n_draws + 1)
         samples = n_chains * n_draws
@@ -982,21 +986,21 @@ class _DensityBase(_CoreBase):
         tiny = np.finfo(float).tiny
         mean = n_draws * k / samples
         pointwise = np.empty((n_draws, n_chains))
-        for j in range(n_chains):
-            x = ecdfs[:, j]
-            above = x > mean
-            # Calculate the exact probability mass at the observed point
-            p_exact = _hypergeom_pmf(x, n_draws, k, samples)
-            # Mid-p tail nearest to the observed count. Above the mean, count draws above the
-            # threshold instead, so the upper tail becomes a lower tail and 1 - cdf is avoided.
-            y = np.where(above, n_draws - x, x)
-            kk = np.where(above, samples - k, k)
-            tail = _hypergeom_cdf(y, n_draws, kk, samples) - 0.5 * p_exact
+        for idx in range(n_draws):
+            # The hypergeometric null is shared by all chains for a given threshold
+            pmf = self._hypergeom_pmf_row(samples, k[idx], n_draws)
+            lower = np.cumsum(pmf)
+            upper = np.cumsum(pmf[::-1])[::-1]
+            x = ecdfs[idx]
+            above = x > mean[idx]
+            # Mid-p tail nearest to the observed count. Use the lower or upper tail directly
+            # instead of mirroring the distribution, so no precision is lost in the far tails.
+            tail = np.where(above, upper[x], lower[x]) - 0.5 * pmf[x]
             p_mid = np.clip(2 * tail, tiny, 1)
             # Convert the mid-p value to a z-score for the pointwise test
-            score = norm.isf(p_mid / 2) / np.sqrt(tau_pooled)
+            score = ndtri(p_mid / 2) / np.sqrt(tau_pooled[idx])
             # Two-sided p-value for the pointwise test
-            pointwise[:, j] = np.clip(2 * norm.sf(score), eps, 1 - eps)
+            pointwise[idx] = np.clip(2 * ndtr(score), eps, 1 - eps)
 
         valid = n_draws * np.minimum(z, 1 - z) >= 10
         if not valid.any():
@@ -1009,10 +1013,51 @@ class _DensityBase(_CoreBase):
         w_cauchy_vals[valid] = np.tan((0.5 - combined) * np.pi)
         p_value = 0.5 - np.arctan(w_cauchy_vals[valid].mean()) / np.pi
 
-        b_shapley_vals = np.apply_along_axis(self._shapley_mean, 1, b_cauchy_vals)
+        b_shapley_vals = self._shapley_mean(b_cauchy_vals)
         w_shapley_vals = np.zeros(n_draws)
         w_shapley_vals[valid] = self._shapley_mean(w_cauchy_vals[valid])
         return p_value, b_shapley_vals, w_shapley_vals
+
+    @staticmethod
+    def _hypergeom_pmf_row(pop_size, successes, n_draws):
+        """Exact hypergeometric PMF for ``t = 0, ..., n_draws``.
+
+        The recurrence is started at the mode (computed in log-space to stay finite) and
+        extended outwards in both directions. This avoids the underflow of a forward
+        recurrence from ``t = 0`` and is shared across all chains for a given threshold.
+        """
+        support_low = max(0, n_draws - (pop_size - successes))
+        support_high = min(n_draws, successes)
+        pmf = np.zeros(n_draws + 1)
+
+        mode = int(np.floor((n_draws + 1) * (successes + 1) / (pop_size + 2)))
+        mode = min(max(mode, support_low), support_high)
+        log_pmf = (
+            gammaln(successes + 1)
+            - gammaln(mode + 1)
+            - gammaln(successes - mode + 1)
+            + gammaln(pop_size - successes + 1)
+            - gammaln(n_draws - mode + 1)
+            - gammaln(pop_size - successes - n_draws + mode + 1)
+            - gammaln(pop_size + 1)
+            + gammaln(n_draws + 1)
+            + gammaln(pop_size - n_draws + 1)
+        )
+        pmf[mode] = np.exp(log_pmf)
+
+        if mode > support_low:
+            t = np.arange(mode - 1, support_low - 1, -1)
+            ratio = ((t + 1) * (pop_size - successes - n_draws + t + 1)) / (
+                (successes - t) * (n_draws - t)
+            )
+            pmf[support_low:mode] = (pmf[mode] * np.cumprod(ratio))[::-1]
+        if mode < support_high:
+            t = np.arange(mode + 1, support_high + 1)
+            ratio = (
+                (successes - t + 1) * (n_draws - t + 1) / (t * (pop_size - successes - n_draws + t))
+            )
+            pmf[mode + 1 : support_high + 1] = pmf[mode] * np.cumprod(ratio)
+        return pmf
 
     def _geyer_taus(self, chain, z, max_lag):
         """Estimate Geyer autocorrelation times for each threshold indicator."""

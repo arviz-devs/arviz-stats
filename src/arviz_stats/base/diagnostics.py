@@ -1232,10 +1232,12 @@ class _DiagnosticsBase(_CoreBase):
 
             if abs(max_tail - min_tail) >= np.finfo(float).eps:
                 if log_weights:
-                    draws_tail = np.exp(draws_tail)
+                    exceedances = -np.exp(draws_tail) * np.expm1(cutoff - draws_tail)
                     cutoff = np.exp(cutoff)
+                else:
+                    exceedances = draws_tail - cutoff
 
-                khat, sigma = self._gpdfit(draws_tail - cutoff)
+                khat, sigma = self._gpdfit(exceedances)
 
                 if np.isfinite(khat) and smooth_draws:
                     p = np.arange(0.5, n_draws_tail) / n_draws_tail
@@ -1360,19 +1362,21 @@ class _DiagnosticsBase(_CoreBase):
 
         z = (q - mu) / sigma
 
-        if abs(k) < 1e-15:
-            p = -np.expm1(-z)
+        if k == 0:
+            log_sf = -z
         else:
             with np.errstate(divide="ignore"):
-                p = -np.expm1(np.log1p(np.maximum(k * z, -1)) / -k)
+                log_sf = np.log1p(np.maximum(k * z, -1)) / -k
 
-        p = np.clip(p, 0, 1)
+        log_sf = np.minimum(log_sf, 0)
 
-        if not lower_tail:
-            p = 1 - p
-
-        if log_p:
-            p = np.log(p)
+        if lower_tail:
+            p = -np.expm1(log_sf)
+            if log_p:
+                with np.errstate(divide="ignore"):
+                    p = np.log(p)
+        else:
+            p = log_sf if log_p else np.exp(log_sf)
 
         return p
 

@@ -225,6 +225,11 @@ class TestRanking:
         x = np.array([2**53 + 1, 2**53], dtype=np.int64)
         assert_array_equal(core._compute_ranks(x), [2, 1])
 
+    @pytest.mark.parametrize("dtype", [bool, np.uint8])
+    def test_compute_ranks_ties_same_across_dtypes(self, core, dtype):
+        x = np.random.default_rng(3).integers(0, 2, size=(4, 1000))
+        assert_array_equal(core._compute_ranks(x.astype(dtype)), core._compute_ranks(x))
+
 
 class TestBinning:
     def test_get_bininfo(self, core, rng):

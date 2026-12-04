@@ -9,9 +9,9 @@ np = importorskip("numpy")
 xr = importorskip("xarray")
 azb = importorskip("arviz_base")
 
-from numpy.testing import assert_almost_equal
+from numpy.testing import assert_allclose, assert_almost_equal
 
-from arviz_stats import loo_pit
+from arviz_stats import loo, loo_pit
 from arviz_stats.loo.loo_helper import _get_r_eff
 from arviz_stats.utils import get_log_likelihood_dataset
 
@@ -156,6 +156,29 @@ def test_loo_pit_precomputed_weights(centered_eight):
     )
 
     assert_almost_equal(result_precomputed["obs"].values, result_auto["obs"].values, decimal=10)
+
+
+def test_loo_pit_dataarray_weights(centered_eight):
+    loo_data = loo(centered_eight, pointwise=True)
+    log_weights = 2 * loo_data.log_weights
+    weights = np.exp(log_weights)
+    pred = centered_eight.posterior_predictive["obs"]
+    obs = centered_eight.observed_data["obs"]
+    expected = (weights * (pred < obs)).sum(("chain", "draw")) / weights.sum(("chain", "draw"))
+
+    result = loo_pit(centered_eight, log_weights=log_weights, pareto_k=loo_data.pareto_k)
+
+    assert_allclose(result["obs"].values, expected.values)
+
+
+def test_loo_pit_lone_precomputed_arg_raises(centered_eight):
+    log_weights = xr.zeros_like(centered_eight.log_likelihood["obs"])
+    pareto_k = xr.zeros_like(centered_eight.observed_data["obs"])
+
+    with pytest.raises(ValueError, match="must be provided together"):
+        loo_pit(centered_eight, log_weights=log_weights)
+    with pytest.raises(ValueError, match="must be provided together"):
+        loo_pit(centered_eight, pareto_k=pareto_k)
 
 
 def test_loo_pit_random_state_reproducibility(rng):

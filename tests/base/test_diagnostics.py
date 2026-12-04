@@ -677,3 +677,14 @@ def test_ess_sd_scale_invariance():
     ess_base = array_stats.ess(base, method="sd", chain_axis=0, draw_axis=1)
     ess_small = array_stats.ess(small, method="sd", chain_axis=0, draw_axis=1)
     np.testing.assert_allclose(ess_small, ess_base)
+
+
+def test_psislw_nearly_constant_log_weights():
+    log_lik = -1e-14 * (np.arange(1000) / 999) ** 2
+    _, khat = array_stats.psislw(log_lik)
+    np.testing.assert_allclose(khat, -0.7934223733477693, rtol=1e-9)
+
+
+def test_pgeneralized_pareto_upper_tail_precision():
+    log_p = array_stats.pgeneralized_pareto(1e9, k=0.5, lower_tail=False, log_p=True)
+    np.testing.assert_allclose(log_p, -40.060237316772934, rtol=1e-12)

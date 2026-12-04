@@ -203,7 +203,7 @@ class _CoreBase:
     def _float_rankdata(self, ary):
         """Compute unique ranks, breaking ties according to the sorting order."""
         ranks = np.empty(len(ary), dtype=int)
-        ranks[np.argsort(ary, axis=None)] = np.arange(1, ary.size + 1)
+        ranks[np.argsort(ary, axis=None, kind="stable")] = np.arange(1, ary.size + 1)
         return ranks
 
     def _compute_ranks(self, ary, relative=False):
