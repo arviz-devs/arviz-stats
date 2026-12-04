@@ -536,5 +536,9 @@ def test_reloo_prefers_isel_over_sel(non_centered_eight):
     loo_orig = loo(non_centered_eight, pointwise=True)
     loo_orig.pareto_k.values[:] = [0.1, 0.9, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]
 
-    reloo(DualWrapper(model=None, idata_orig=non_centered_eight), loo_orig=loo_orig, k_threshold=0.7)
+    reloo(
+        DualWrapper(model=None, idata_orig=non_centered_eight),
+        loo_orig=loo_orig,
+        k_threshold=0.7,
+    )
     assert calls == [("isel", {"school": 1})]
