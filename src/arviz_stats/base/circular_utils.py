@@ -78,7 +78,7 @@ def mean_resultant_length(angles, weights=None, dims=None):
         mean_cos = (weights * np.cos(angles)).sum(axis=1)
         mean_sin = (weights * np.sin(angles)).sum(axis=1)
 
-    return np.sqrt(mean_cos**2 + mean_sin**2)
+    return np.minimum(np.sqrt(mean_cos**2 + mean_sin**2), 1)
 
 
 def circular_var(angles, weights=None, dims=None):

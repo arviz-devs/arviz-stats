@@ -1,6 +1,8 @@
 """Tests for circular_utils."""
 
 import numpy as np
+import pytest
+import xarray as xr
 from numpy.testing import assert_allclose
 
 from arviz_stats.base.circular_utils import (
@@ -218,6 +220,25 @@ def test_circular_sd_identical_angles():
     result = circular_sd(angles)
     expected = np.array([0.0, 0.0])
     assert_allclose(result, expected, atol=1e-10)
+
+
+@pytest.mark.parametrize("dims", [None, "draw"])
+def test_identical_angles_roundoff(dims):
+    """Test the resultant length bound and dispersion of identical angles."""
+    angles = np.repeat([[1.0], [-1.0]], 10, axis=1)
+    if dims is not None:
+        angles = xr.DataArray(angles, dims=("chain", "draw"))
+
+    mrl = mean_resultant_length(angles, dims=dims)
+    assert isinstance(mrl, type(angles))
+    assert mrl.dtype == angles.dtype
+    if dims is not None:
+        assert mrl.dims == ("chain",)
+    assert (mrl <= 1).all()
+    assert (circular_var(angles, dims=dims) >= 0).all()
+    with np.errstate(invalid="raise"):
+        sd = circular_sd(angles, dims=dims)
+    assert_allclose(sd, [0.0, 0.0], atol=5e-8)
 
 
 def test_circular_sd_uniform_circle():
