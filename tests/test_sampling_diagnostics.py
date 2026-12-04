@@ -178,6 +178,17 @@ def test_bfmi_dataset_returns_dataset(centered_eight):
     assert "energy" in result.data_vars
 
 
+def test_bfmi_single_sample_dim(centered_eight):
+    energy = centered_eight.sample_stats["energy"]
+    expected = bfmi(energy)
+    result = bfmi(energy.isel(chain=0, drop=True), sample_dims="draw")
+    assert result.dims == ()
+    np.testing.assert_allclose(result, expected.isel(chain=0))
+    result = bfmi(energy, sample_dims="draw")
+    assert result.dims == ("chain",)
+    np.testing.assert_allclose(result, expected)
+
+
 def test_diagnose_stdout(centered_eight, capsys):
     diagnose(centered_eight, show_diagnostics=True)
     output = capsys.readouterr().out
