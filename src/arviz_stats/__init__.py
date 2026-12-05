@@ -15,6 +15,7 @@ try:
         loo_r2,
         loo_score,
         loo_pit,
+        loo_resample,
         loo_approximate_posterior,
         loo_subsample,
         update_subsample,
