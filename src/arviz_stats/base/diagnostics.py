@@ -89,16 +89,9 @@ class _DiagnosticsBase(_CoreBase):
 
     @staticmethod
     def _rhat_circular(ary, rhat_func):
-        r"""Compute R-hat for angles as the maximum over circular harmonics.
-
-        Applies ``rhat_func`` to :math:`\sin\theta`, :math:`\cos\theta`,
-        :math:`\sin 2\theta` and :math:`\cos 2\theta` and returns the largest value.
-        None of these projections changes when a draw moves by a whole turn.
-        The second harmonics catch chains split between mirrored antipodal modes,
-        which have identical first-harmonic distributions.
-        """
+        """Compute R-hat for angles as the larger R-hat of their sine and cosine."""
         ary = np.asarray(ary, dtype=float)
-        return np.max([rhat_func(trig(k * ary)) for k in (1, 2) for trig in (np.sin, np.cos)])
+        return np.max([rhat_func(np.sin(ary)), rhat_func(np.cos(ary))])
 
     def _ess_circular(self, ary, ess_func, **kwargs):
         """Compute ESS for angles on their deviations from the circular mean."""

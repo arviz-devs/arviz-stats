@@ -454,17 +454,6 @@ def test_rhat_circular_different_directions(rng):
     assert array_stats.rhat(ary, circular=True) > 1.5
 
 
-def test_rhat_circular_mirrored_antipodal_modes(rng):
-    # Chains 0-1 split 70/30 between 45 and 225 degrees, chains 2-3 between
-    # -45 and 135 degrees. sin(2x) has opposite sign in the two groups, so the
-    # second harmonic flags them; at this origin the first harmonic barely moves.
-    n_draw = 1000
-    first = np.where(rng.random((2, n_draw)) < 0.7, np.pi / 4, 5 * np.pi / 4)
-    second = np.where(rng.random((2, n_draw)) < 0.7, -np.pi / 4, 3 * np.pi / 4)
-    ary = np.concatenate([first, second]) + rng.normal(scale=0.05, size=(4, n_draw))
-    assert array_stats.rhat(ary, circular=True) > 1.5
-
-
 @pytest.mark.parametrize("method", ("bulk", "tail"))
 def test_ess_circular_whole_turns(rng, method):
     ary = rng.vonmises(mu=np.pi - 0.1, kappa=50, size=(4, 1000))

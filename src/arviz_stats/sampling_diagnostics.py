@@ -224,8 +224,8 @@ def rhat(
     method : {"rank", "identity", "split", "z_scale", "folded"}, default "rank"
         Select the R-hat computation method. See Notes section for more details.
     circular : bool, default False
-        Whether to treat the data as angles in radians. If True, R-hat is computed on the
-        circular harmonics of the draws and the largest value is returned. See Notes.
+        Whether to treat the data as angles in radians. If True, R-hat is the larger of
+        the R-hat of the sine and the cosine of the draws. See Notes.
     chain_axis, draw_axis : int, optional
         Integer indicators of the axis that correspond to the chain and the draw dimension.
         `chain_axis` can be ``None``.
@@ -264,16 +264,14 @@ def rhat(
     * folded: Rank-normalized split R-hat on folded values, sensitive to scale differences
     * rank: Recommended diagnostic combining rank-normalization and folding approaches
 
-    With ``circular=True`` the selected method is applied to :math:`\sin\theta`,
-    :math:`\cos\theta`, :math:`\sin 2\theta` and :math:`\cos 2\theta`, and the maximum is
-    returned. For an angle, the target is periodic, so chains can agree on a direction while
-    sitting whole turns (:math:`2\pi`) apart, and a posterior centred near :math:`\pm\pi`
-    is split at the wrapping seam. R-hat on the raw draws reports both as non-convergence.
-    None of the four projections changes by a whole turn or at the seam. The second harmonics
-    flag chains that are each split between two antipodal modes in mirrored proportions, which
-    have identical :math:`\sin\theta` and :math:`\cos\theta` distributions. Use it for
-    angular quantities such as mean directions, contrasts between mean directions and offsets
-    between directions. Continuous slopes on a mean direction and concentration parameters are
+    With ``circular=True`` the selected method is applied to :math:`\sin\theta` and
+    :math:`\cos\theta`, and the larger value is returned. For an angle, the target is
+    periodic, so chains can agree on a direction while sitting whole turns (:math:`2\pi`)
+    apart, and a posterior centred near :math:`\pm\pi` is split at the wrapping seam. R-hat on
+    the raw draws reports both as non-convergence. Neither projection changes by a whole turn
+    or at the seam. Use it for angular quantities such as mean directions, contrasts between
+    mean directions and offsets between directions. Continuous slopes on a mean direction and
+    concentration parameters are
     not angles and should use the default.
 
     References
