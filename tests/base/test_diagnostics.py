@@ -432,7 +432,7 @@ def test_mcse_array_circular(rng, mcse_method):
     np.testing.assert_allclose(mcse_hat0, mcse_hat1, rtol=0, atol=1e-3)
 
 
-def test_mcse_array_circular_whole_turns(rng):
+def test_mcse_array_circular_2pi_shifts(rng):
     ary = rng.vonmises(mu=0.5, kappa=50, size=(4, 1000))
     shifted = ary + 2 * np.pi * np.arange(4)[:, None]
     for method in ("mean", "median"):
@@ -441,7 +441,7 @@ def test_mcse_array_circular_whole_turns(rng):
         np.testing.assert_allclose(mcse_hat0, mcse_hat1, rtol=1e-6)
 
 
-def test_rhat_circular_whole_turns(rng):
+def test_rhat_circular_2pi_shifts(rng):
     ary = rng.vonmises(mu=np.pi - 0.1, kappa=50, size=(4, 1000))
     shifted = ary + 2 * np.pi * np.array([0, 1, -1, 2])[:, None]
     assert array_stats.rhat(shifted) > 1.5
@@ -455,7 +455,7 @@ def test_rhat_circular_different_directions(rng):
 
 
 @pytest.mark.parametrize("method", ("bulk", "tail"))
-def test_ess_circular_whole_turns(rng, method):
+def test_ess_circular_2pi_shifts(rng, method):
     ary = rng.vonmises(mu=np.pi - 0.1, kappa=50, size=(4, 1000))
     shifted = ary + 2 * np.pi * np.array([0, 1, -1, 2])[:, None]
     centred = np.angle(np.exp(1j * (ary - np.pi + 0.1)))

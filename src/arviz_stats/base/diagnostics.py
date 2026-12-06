@@ -80,7 +80,7 @@ class _DiagnosticsBase(_CoreBase):
         r"""Express angles as wrapped deviations from their circular mean.
 
         The result lies in :math:`[-\pi, \pi)` around 0, so draws that differ by
-        whole turns map to the same value and none sit at the wrapping seam
+        multiples of :math:`2\pi` map to the same value and none sit at the wrapping seam
         unless the distribution is close to uniform.
         """
         ary = np.asarray(ary, dtype=float)

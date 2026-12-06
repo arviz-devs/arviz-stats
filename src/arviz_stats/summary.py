@@ -328,10 +328,10 @@ def _validate_circ_var_names(circ_var_names, dataset):
 
 
 def _circular_summary_dataset(dataset, kind, sample_dims, ci_prob, ci_kind, skipna):
-    """Compute the summary of angular variables.
+    r"""Compute the summary of angular variables.
 
     Most statistics are computed on the deviations from the circular mean, which removes
-    whole turns and moves the wrapping seam away from the posterior mass. Location
+    :math:`2\pi` shifts and moves the wrapping seam away from the posterior mass. Location
     statistics are shifted back and wrapped.
     """
     dims = validate_dims(sample_dims)

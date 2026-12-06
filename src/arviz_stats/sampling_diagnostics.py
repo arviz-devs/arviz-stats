@@ -69,8 +69,8 @@ def ess(
     circular : bool, default False
         Whether to treat the data as angles in radians. If True, the ESS is computed on
         the deviations from the circular mean, wrapped to :math:`[-\pi, \pi)`. This makes
-        the result invariant to rotations and to chains that differ by whole turns
-        (:math:`2\pi`). Use it for angular quantities only. See Notes.
+        the result invariant to rotations and to chains that differ by
+        multiples of :math:`2\pi`. Use it for angular quantities only. See Notes.
     chain_axis, draw_axis : int, optional
         Integer indicators of the axis that correspond to the chain and the draw dimension.
         `chain_axis` can be ``None``.
@@ -92,9 +92,10 @@ def ess(
     With ``circular=True`` the draws are first centred on their pooled circular mean
     :math:`\bar\theta` and wrapped,
     :math:`\theta' = ((\theta - \bar\theta + \pi) \bmod 2\pi) - \pi`,
-    and the requested ESS method is then applied to :math:`\theta'`. Draws a whole turn apart map
-    to the same value, and the wrapping seam sits opposite the posterior mass instead of at
-    :math:`\pm\pi`, so a posterior centred near :math:`\pm\pi` is not split in two.
+    and the requested ESS method is then applied to :math:`\theta'`. Draws that differ by
+    :math:`2\pi` map to the same value, and the wrapping seam sits opposite the posterior
+    mass instead of at :math:`\pm\pi`, so a posterior centred near :math:`\pm\pi` is not
+    split in two.
 
     Examples
     --------
@@ -266,12 +267,12 @@ def rhat(
 
     With ``circular=True`` the selected method is applied to :math:`\sin\theta` and
     :math:`\cos\theta`, and the larger value is returned. For an angle, the target is
-    periodic, so chains can agree on a direction while sitting whole turns (:math:`2\pi`)
-    apart, and a posterior centred near :math:`\pm\pi` is split at the wrapping seam. R-hat on
-    the raw draws reports both as non-convergence. Neither projection changes by a whole turn
-    or at the seam. Use it for angular quantities such as mean directions, contrasts between
-    mean directions and offsets between directions. Continuous slopes on a mean direction and
-    concentration parameters are
+    periodic, so chains can agree on a direction while differing by multiples of
+    :math:`2\pi`, and a posterior centred near :math:`\pm\pi` is split at the wrapping
+    seam. R-hat on the raw draws reports both as non-convergence. Neither projection changes
+    under :math:`2\pi` shifts or at the seam. Use it for angular quantities such as mean
+    directions, contrasts between mean directions and offsets between directions. Continuous
+    slopes on a mean direction and concentration parameters are
     not angles and should use the default.
 
     References
