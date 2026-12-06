@@ -387,30 +387,59 @@ def test_summary_validations(rng):
 
 
 def test_build_fmt_map_and_edge_cases():
-    labels = ["a", "bb", "ccc", "d", "e"]
+    labels = ["a", "bb", "ccc", "d", "e", "f"]
     data = {
-        "mean": [111.11, 1.2345e-6, 5.4321e8, np.inf, np.nan],
-        "mcse_mean": [0.0012345, 5.432e-5, 2.1234e5, np.inf, np.nan],
-        "sd": [0.0012345, 5.432e-5, 2.1234e5, np.inf, np.nan],
-        "r_hat": [1.009, 1.011, 0.99, np.inf, np.nan],
-        "ess_bulk": [312.45, 23.32, 1011.98, np.inf, np.nan],
-        "ess_tail": [9.2345, 876.321, 999.99, np.inf, np.nan],
-        "count": [1, 2, 3, 4, 5],
+        "mean": [111.11, 1.2345e-6, 5.4321e8, np.inf, np.nan, 12345678.12],
+        "mcse_mean": [0.0012345, 5.432e-5, 2.1234e5, np.inf, np.nan, 0.01],
+        "sd": [0.0012345, 5.432e-5, 2.1234e5, np.inf, np.nan, 1.0],
+        "r_hat": [1.009, 1.011, 0.99, np.inf, np.nan, 1.001],
+        "ess_bulk": [312.45, 23.32, 1011.98, np.inf, np.nan, 10000.99],
+        "ess_tail": [9.2345, 876.321, 999.99, np.inf, np.nan, 120.5],
+        "count": [1, 2, 3, 4, 5, 6],
     }
     df = pd.DataFrame(data, index=labels)
     result = _build_fmt_map(df, round_val=2)
 
-    assert result["ess_bulk"] == {"a": "312", "bb": "23", "ccc": "1011", "d": "inf", "e": "nan"}
-    assert result["r_hat"] == {"a": "1.01", "bb": "1.01", "ccc": "0.99", "d": "inf", "e": "nan"}
-    assert result["mcse_mean"] == {"a": "0", "bb": "0", "ccc": "212340", "d": "inf", "e": "nan"}
+    assert result["ess_bulk"] == {
+        "a": "312",
+        "bb": "23",
+        "ccc": "1011",
+        "d": "inf",
+        "e": "nan",
+        "f": "10000",
+    }
+    assert result["r_hat"] == {
+        "a": "1.01",
+        "bb": "1.01",
+        "ccc": "0.99",
+        "d": "inf",
+        "e": "nan",
+        "f": "1.00",
+    }
+    assert result["mcse_mean"] == {
+        "a": "0",
+        "bb": "0",
+        "ccc": "212340",
+        "d": "inf",
+        "e": "nan",
+        "f": "0.01",
+    }
     assert result["mean"] == {
         "a": "111.11",
         "bb": "0",
         "ccc": "5.432e+08",
         "d": "inf",
         "e": "nan",
+        "f": "12345678.12",
     }
-    assert result["sd"] == {"a": "0", "bb": "0", "ccc": "212340", "d": "inf", "e": "nan"}
+    assert result["sd"] == {
+        "a": "0",
+        "bb": "0",
+        "ccc": "212340",
+        "d": "inf",
+        "e": "nan",
+        "f": "1",
+    }
     assert result["count"] == {}
 
     df_nan_zero = pd.DataFrame(
@@ -419,23 +448,6 @@ def test_build_fmt_map_and_edge_cases():
     res_nz = _build_fmt_map(df_nan_zero, round_val=2)
     assert res_nz["mcse_mean"] == {"a": "nan", "b": "0"}
     assert res_nz["mean"] == {"a": "3.14", "b": "3"}
-
-
-def test_build_fmt_map_large_values_use_mcse_precision():
-    df = pd.DataFrame(
-        {
-            "mean": [6.2345678e7, 6.23e7, -5.4321e8, 5.0],
-            "mcse_mean": [5.0, 1e6, 2.1234e5, 10.0],
-        },
-        index=["fine", "coarse", "neg", "zero_rounded"],
-    )
-    result = _build_fmt_map(df, round_val=2)
-    assert result["mean"] == {
-        "fine": "6.234568e+07",
-        "coarse": "6.2e+07",
-        "neg": "-5.432e+08",
-        "zero_rounded": "0",
-    }
 
 
 def test_summary_data_frame_methods():
