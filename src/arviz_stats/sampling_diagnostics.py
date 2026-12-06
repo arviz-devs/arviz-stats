@@ -21,6 +21,7 @@ def ess(
     method="bulk",
     relative=False,
     prob=None,
+    circular=False,
     chain_axis=0,
     draw_axis=1,
 ):
@@ -65,6 +66,11 @@ def ess(
         Return relative ess ``ress = ess / n``
     prob : float, or tuple of two floats, optional
         Probability value for "tail", "quantile" or "local" ess functions.
+    circular : bool, default False
+        Whether to treat the data as angles in radians. If True, the ESS is computed on
+        the deviations from the circular mean, wrapped to :math:`[-\pi, \pi)`. This makes
+        the result invariant to rotations and to chains that differ by whole turns
+        (:math:`2\pi`). Use it for angular quantities only. See Notes.
     chain_axis, draw_axis : int, optional
         Integer indicators of the axis that correspond to the chain and the draw dimension.
         `chain_axis` can be ``None``.
@@ -80,6 +86,15 @@ def ess(
     arviz.mcse : Calculate Markov Chain Standard Error statistic.
     plot_ess : Plot quantile, local or evolution of effective sample sizes (ESS).
     arviz.summary : Create a data frame with summary statistics.
+
+    Notes
+    -----
+    With ``circular=True`` the draws are first centred on their pooled circular mean
+    :math:`\bar\theta` and wrapped,
+    :math:`\theta' = ((\theta - \bar\theta + \pi) \bmod 2\pi) - \pi`,
+    and the requested ESS method is then applied to :math:`\theta'`. Draws a whole turn apart map
+    to the same value, and the wrapping seam sits opposite the posterior mass instead of at
+    :math:`\pm\pi`, so a posterior centred near :math:`\pm\pi` is not split in two.
 
     Examples
     --------
@@ -111,6 +126,7 @@ def ess(
             method=method,
             relative=relative,
             prob=prob,
+            circular=circular,
             chain_axis=chain_axis,
             draw_axis=draw_axis,
         )
@@ -126,13 +142,14 @@ def ess(
             method=method,
             relative=relative,
             prob=prob,
+            circular=circular,
         )
 
     if isinstance(data, xr.DataArray):
         if coords is not None:
             data = data.sel(coords)
         return data.azstats.ess(
-            sample_dims=sample_dims, method=method, relative=relative, prob=prob
+            sample_dims=sample_dims, method=method, relative=relative, prob=prob, circular=circular
         )
 
     if isinstance(data, xr.DataTree):
@@ -142,7 +159,12 @@ def ess(
         if coords is not None:
             data = data.sel(coords)
         return data.azstats.ess(
-            sample_dims=sample_dims, group=group, method=method, relative=relative, prob=prob
+            sample_dims=sample_dims,
+            group=group,
+            method=method,
+            relative=relative,
+            prob=prob,
+            circular=circular,
         )
 
     data = convert_to_dataset(data, group=group)
@@ -151,7 +173,9 @@ def ess(
     if coords is not None:
         data = data.sel(coords)
 
-    return data.azstats.ess(sample_dims=sample_dims, method=method, relative=relative, prob=prob)
+    return data.azstats.ess(
+        sample_dims=sample_dims, method=method, relative=relative, prob=prob, circular=circular
+    )
 
 
 def rhat(
@@ -162,6 +186,7 @@ def rhat(
     filter_vars=None,
     coords=None,
     method="rank",
+    circular=False,
     chain_axis=0,
     draw_axis=1,
 ):
@@ -198,6 +223,9 @@ def rhat(
         of the data for which to perform the computation.
     method : {"rank", "identity", "split", "z_scale", "folded"}, default "rank"
         Select the R-hat computation method. See Notes section for more details.
+    circular : bool, default False
+        Whether to treat the data as angles in radians. If True, R-hat is computed on the
+        circular harmonics of the draws and the largest value is returned. See Notes.
     chain_axis, draw_axis : int, optional
         Integer indicators of the axis that correspond to the chain and the draw dimension.
         `chain_axis` can be ``None``.
@@ -236,6 +264,18 @@ def rhat(
     * folded: Rank-normalized split R-hat on folded values, sensitive to scale differences
     * rank: Recommended diagnostic combining rank-normalization and folding approaches
 
+    With ``circular=True`` the selected method is applied to :math:`\sin\theta`,
+    :math:`\cos\theta`, :math:`\sin 2\theta` and :math:`\cos 2\theta`, and the maximum is
+    returned. For an angle, the target is periodic, so chains can agree on a direction while
+    sitting whole turns (:math:`2\pi`) apart, and a posterior centred near :math:`\pm\pi`
+    is split at the wrapping seam. R-hat on the raw draws reports both as non-convergence.
+    None of the four projections changes by a whole turn or at the seam. The second harmonics
+    flag chains that are each split between two antipodal modes in mirrored proportions, which
+    have identical :math:`\sin\theta` and :math:`\cos\theta` distributions. Use it for
+    angular quantities such as mean directions, contrasts between mean directions and offsets
+    between directions. Continuous slopes on a mean direction and concentration parameters are
+    not angles and should use the default.
+
     References
     ----------
     .. [1] Vehtari et al. *Rank-normalization, folding, and localization: An improved Rhat
@@ -265,6 +305,7 @@ def rhat(
         return get_array_function("rhat")(
             data,
             method=method,
+            circular=circular,
             chain_axis=chain_axis,
             draw_axis=draw_axis,
         )
@@ -278,12 +319,13 @@ def rhat(
             var_names=var_names,
             coords=coords,
             method=method,
+            circular=circular,
         )
 
     if isinstance(data, xr.DataArray):
         if coords is not None:
             data = data.sel(coords)
-        return data.azstats.rhat(sample_dims=sample_dims, method=method)
+        return data.azstats.rhat(sample_dims=sample_dims, method=method, circular=circular)
 
     if isinstance(data, xr.DataTree):
         data = data.azstats.filter_vars(
@@ -291,7 +333,9 @@ def rhat(
         ).datatree
         if coords is not None:
             data = data.sel(coords)
-        return data.azstats.rhat(sample_dims=sample_dims, group=group, method=method)
+        return data.azstats.rhat(
+            sample_dims=sample_dims, group=group, method=method, circular=circular
+        )
 
     data = convert_to_dataset(data, group=group)
 
@@ -299,7 +343,7 @@ def rhat(
     if coords is not None:
         data = data.sel(coords)
 
-    return data.azstats.rhat(sample_dims=sample_dims, method=method)
+    return data.azstats.rhat(sample_dims=sample_dims, method=method, circular=circular)
 
 
 def rhat_nested(

@@ -74,7 +74,7 @@ class BaseDataArray:
             },
         ).assign_coords({"ci_bound": hdi_coord})
 
-    def ess(self, da, sample_dims=None, method="bulk", relative=False, prob=None):
+    def ess(self, da, sample_dims=None, method="bulk", relative=False, prob=None, circular=False):
         """Compute ess on DataArray input."""
         dims, chain_axis, draw_axis = validate_dims_chain_draw_axis(sample_dims)
         if method in ("tail", "local") and isinstance(prob, Sequence):
@@ -90,6 +90,7 @@ class BaseDataArray:
                 "method": method,
                 "relative": relative,
                 "prob": prob,
+                "circular": circular,
                 "chain_axis": chain_axis,
                 "draw_axis": draw_axis,
             },
@@ -106,7 +107,7 @@ class BaseDataArray:
             func_kwargs={"relative": relative},
         )
 
-    def rhat(self, da, sample_dims=None, method="bulk"):
+    def rhat(self, da, sample_dims=None, method="bulk", circular=False):
         """Compute rhat on DataArray input."""
         dims = validate_dims(sample_dims)
         if len(dims) != 2:
@@ -116,7 +117,7 @@ class BaseDataArray:
             da,
             input_core_dims=[dims],
             output_core_dims=[[]],
-            kwargs={"method": method, "chain_axis": -2, "draw_axis": -1},
+            kwargs={"method": method, "circular": circular, "chain_axis": -2, "draw_axis": -1},
         )
 
     def rhat_nested(self, da, superchain_ids, sample_dims=None, method="rank"):

@@ -75,6 +75,35 @@ class _DiagnosticsBase(_CoreBase):
         ary = self._z_scale(ary)
         return ary
 
+    @staticmethod
+    def _circular_center(ary):
+        r"""Express angles as wrapped deviations from their circular mean.
+
+        The result lies in :math:`[-\pi, \pi)` around 0, so draws that differ by
+        whole turns map to the same value and none sit at the wrapping seam
+        unless the distribution is close to uniform.
+        """
+        ary = np.asarray(ary, dtype=float)
+        mean = np.arctan2(np.nanmean(np.sin(ary)), np.nanmean(np.cos(ary)))
+        return circular_diff(ary, mean)
+
+    @staticmethod
+    def _rhat_circular(ary, rhat_func):
+        r"""Compute R-hat for angles as the maximum over circular harmonics.
+
+        Applies ``rhat_func`` to :math:`\sin\theta`, :math:`\cos\theta`,
+        :math:`\sin 2\theta` and :math:`\cos 2\theta` and returns the largest value.
+        None of these projections changes when a draw moves by a whole turn.
+        The second harmonics catch chains split between mirrored antipodal modes,
+        which have identical first-harmonic distributions.
+        """
+        ary = np.asarray(ary, dtype=float)
+        return np.max([rhat_func(trig(k * ary)) for k in (1, 2) for trig in (np.sin, np.cos)])
+
+    def _ess_circular(self, ary, ess_func, **kwargs):
+        """Compute ESS for angles on their deviations from the circular mean."""
+        return ess_func(self._circular_center(ary), **kwargs)
+
     def _rhat(self, ary):  # pylint: disable=no-self-use
         """Compute the rhat for a 2d array."""
         ary = np.asarray(ary, dtype=float)
@@ -265,6 +294,8 @@ class _DiagnosticsBase(_CoreBase):
         ary = np.asarray(ary)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 1}):
             return np.nan
+        if circular:
+            ary = self._circular_center(ary)
         ess = self._ess_mean(ary)
         if circular:
             sd = stats.circstd(ary, high=np.pi, low=-np.pi, normalize=True)
@@ -297,13 +328,12 @@ class _DiagnosticsBase(_CoreBase):
             ary = ary.astype(int)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 1}):
             return np.nan
+        if circular:
+            ary = self._circular_center(ary)
         ess = self._ess_quantile(ary, prob)
         probability = [0.1586553, 0.8413447]
         with np.errstate(invalid="ignore"):
             ppf = stats.beta.ppf(probability, ess * prob + 1, ess * (1 - prob) + 1)
-        if circular:
-            mean = np.angle(np.mean(np.exp(1j * ary)))
-            ary = np.angle(np.exp(1j * (ary - mean)))
         sorted_ary = np.sort(ary.ravel())
         size = sorted_ary.size
         ppf_size = ppf * size - 1
