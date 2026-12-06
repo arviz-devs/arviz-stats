@@ -314,9 +314,12 @@ def _format_stat(stat_val, se_val, round_val):
     if pd.isna(se_val) or not np.isfinite(se_val):
         return f"{round_num(stat_val, round_val):g}"
     decimal_places = get_decimal_places_from_se(se_val)
-    if decimal_places < 0:
-        return f"{stat_val:.2e}"
-    return f"{round(stat_val, decimal_places):g}"
+    rounded = round(stat_val, decimal_places)
+    if rounded == 0:
+        return "0"
+    stat_mag = int(np.floor(np.log10(abs(rounded))))
+    sig_digits = max(1, stat_mag + decimal_places + 1)
+    return f"{rounded:.{sig_digits}g}"
 
 
 def _format_float(val, round_val):

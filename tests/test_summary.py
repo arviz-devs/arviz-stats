@@ -387,30 +387,59 @@ def test_summary_validations(rng):
 
 
 def test_build_fmt_map_and_edge_cases():
-    labels = ["a", "bb", "ccc", "d", "e"]
+    labels = ["a", "bb", "ccc", "d", "e", "f"]
     data = {
-        "mean": [111.11, 1.2345e-6, 5.4321e8, np.inf, np.nan],
-        "mcse_mean": [0.0012345, 5.432e-5, 2.1234e5, np.inf, np.nan],
-        "sd": [0.0012345, 5.432e-5, 2.1234e5, np.inf, np.nan],
-        "r_hat": [1.009, 1.011, 0.99, np.inf, np.nan],
-        "ess_bulk": [312.45, 23.32, 1011.98, np.inf, np.nan],
-        "ess_tail": [9.2345, 876.321, 999.99, np.inf, np.nan],
-        "count": [1, 2, 3, 4, 5],
+        "mean": [111.11, 1.2345e-6, 5.4321e8, np.inf, np.nan, 12345678.12],
+        "mcse_mean": [0.0012345, 5.432e-5, 2.1234e5, np.inf, np.nan, 0.01],
+        "sd": [0.0012345, 5.432e-5, 2.1234e5, np.inf, np.nan, 1.0],
+        "r_hat": [1.009, 1.011, 0.99, np.inf, np.nan, 1.001],
+        "ess_bulk": [312.45, 23.32, 1011.98, np.inf, np.nan, 10000.99],
+        "ess_tail": [9.2345, 876.321, 999.99, np.inf, np.nan, 120.5],
+        "count": [1, 2, 3, 4, 5, 6],
     }
     df = pd.DataFrame(data, index=labels)
     result = _build_fmt_map(df, round_val=2)
 
-    assert result["ess_bulk"] == {"a": "312", "bb": "23", "ccc": "1011", "d": "inf", "e": "nan"}
-    assert result["r_hat"] == {"a": "1.01", "bb": "1.01", "ccc": "0.99", "d": "inf", "e": "nan"}
-    assert result["mcse_mean"] == {"a": "0", "bb": "0", "ccc": "212340", "d": "inf", "e": "nan"}
+    assert result["ess_bulk"] == {
+        "a": "312",
+        "bb": "23",
+        "ccc": "1011",
+        "d": "inf",
+        "e": "nan",
+        "f": "10000",
+    }
+    assert result["r_hat"] == {
+        "a": "1.01",
+        "bb": "1.01",
+        "ccc": "0.99",
+        "d": "inf",
+        "e": "nan",
+        "f": "1.00",
+    }
+    assert result["mcse_mean"] == {
+        "a": "0",
+        "bb": "0",
+        "ccc": "212340",
+        "d": "inf",
+        "e": "nan",
+        "f": "0.01",
+    }
     assert result["mean"] == {
         "a": "111.11",
         "bb": "0",
-        "ccc": "5.43e+08",
+        "ccc": "5.432e+08",
         "d": "inf",
         "e": "nan",
+        "f": "12345678.12",
     }
-    assert result["sd"] == {"a": "0", "bb": "0", "ccc": "212340", "d": "inf", "e": "nan"}
+    assert result["sd"] == {
+        "a": "0",
+        "bb": "0",
+        "ccc": "212340",
+        "d": "inf",
+        "e": "nan",
+        "f": "1",
+    }
     assert result["count"] == {}
 
     df_nan_zero = pd.DataFrame(
