@@ -85,9 +85,10 @@ def summary(
     circ_var_names : str or list of str, optional
         Names of variables that are angles in radians. For these, location statistics
         (`mean`, `median` and the credible interval bounds) are circular and wrapped to
-        :math:`[-\pi, \pi)`, `sd` is the circular standard deviation, `mad` and
-        the remaining diagnostics are computed on the deviations from the circular mean,
-        and `r_hat` and `mcse_mean` use ``circular=True``. Interval bounds that cross
+        :math:`[-\pi, \pi)`, `sd` is the circular standard deviation, `mcse_mean` uses
+        ``circular=True``, and `mad`, `r_hat` and the remaining diagnostics are computed on
+        the deviations from the circular mean, as with ``circular=True`` in
+        :func:`~arviz_stats.rhat` and :func:`~arviz_stats.ess`. Interval bounds that cross
         :math:`\pm\pi` have `lb` greater than `ub`.
 
     Returns
@@ -352,7 +353,6 @@ def _circular_summary_dataset(dataset, kind, sample_dims, ci_prob, ci_kind, skip
     replacements = {
         "mean": lambda: center,
         "sd": lambda: circular_sd(dataset, dims=dims),
-        "r_hat": lambda: dataset.azstats.rhat(sample_dims=sample_dims, circular=True),
         "mcse_mean": lambda: dataset.azstats.mcse(
             sample_dims=sample_dims, method="mean", circular=True
         ),

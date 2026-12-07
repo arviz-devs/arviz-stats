@@ -248,7 +248,6 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         ess_func = getattr(self, f"_ess_{method}")
         if circular:
             ess_func = partial(self._circular, func=ess_func)
-
         func_kwargs = {"relative": relative}
         if prob is not None:
             func_kwargs["prob"] = prob
