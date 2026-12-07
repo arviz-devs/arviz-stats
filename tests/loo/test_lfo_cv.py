@@ -1,6 +1,8 @@
 """Tests for LFO-CV (leave-future-out cross-validation)."""
 
 # pylint: disable=redefined-outer-name
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -324,3 +326,96 @@ def test_lfo_cv_invalid_parameters(constant_lfo_wrapper, lfo_constant_data):
             min_observations=0,
             forecast_horizon=2,
         )
+
+
+def test_lfo_cv_pymc_model_matches_analytic():
+    pm = importorskip("pymc")
+    sp = importorskip("scipy")
+
+    y = np.array([0.1, -0.4, 0.3, 0.2, -0.1, 0.5, 0.0, 2.1, 2.6, 1.9])
+    n_time = len(y)
+    rng = np.random.default_rng(0)
+    post_var = 1 / (1 / 100 + n_time)
+    mu = rng.normal(post_var * y.sum(), np.sqrt(post_var), (2, 500))
+    data = azb.from_dict(
+        {
+            "posterior": {"mu": mu},
+            "log_likelihood": {"y": sp.stats.norm.logpdf(y, mu[..., None], 1.0)},
+            "observed_data": {"y": y},
+        },
+        dims={"y": ["time"]},
+        coords={"time": np.arange(n_time)},
+    )
+    with pm.Model(coords={"time": np.arange(n_time)}) as model:
+        mu_rv = pm.Normal("mu", 0, 10)
+        pm.Normal("y", mu_rv, 1.0, observed=y, dims="time")
+
+    result = lfo_cv(
+        data,
+        min_observations=7,
+        forecast_horizon=1,
+        method="exact",
+        model=model,
+        sample_kwargs={
+            "draws": 2000,
+            "tune": 500,
+            "chains": 2,
+            "cores": 1,
+            "random_seed": 0,
+            "progressbar": False,
+        },
+    )
+
+    cutoffs = np.arange(7, n_time)
+    prefix_var = 1 / (1 / 100 + cutoffs)
+    prefix_mean = prefix_var * np.cumsum(y)[cutoffs - 1]
+    expected = sp.stats.norm.logpdf(y[cutoffs], prefix_mean, np.sqrt(1 + prefix_var)).sum()
+    np.testing.assert_allclose(result.elpd, expected, atol=0.1)
+
+
+def test_lfo_cv_bambi_model_uses_backend():
+    pm = importorskip("pymc")
+
+    y = np.array([0.1, -0.4, 0.3, 0.2, -0.1, 0.5, 0.0, 2.1])
+    n_time = len(y)
+    rng = np.random.default_rng(0)
+    data = azb.from_dict(
+        {
+            "posterior": {"mu": rng.normal(0.3, 0.3, (2, 100))},
+            "log_likelihood": {"y": rng.normal(-1.4, 0.1, (2, 100, n_time))},
+            "observed_data": {"y": y},
+        },
+        dims={"y": ["time"]},
+        coords={"time": np.arange(n_time)},
+    )
+    with pm.Model(coords={"time": np.arange(n_time)}) as model:
+        mu_rv = pm.Normal("mu", 0, 10)
+        pm.Normal("y", mu_rv, 1.0, observed=y, dims="time")
+    bambi_model = SimpleNamespace(backend=SimpleNamespace(model=model))
+    sample_kwargs = {
+        "draws": 200,
+        "tune": 200,
+        "chains": 2,
+        "cores": 1,
+        "random_seed": 0,
+        "progressbar": False,
+    }
+
+    result = lfo_cv(
+        data,
+        min_observations=7,
+        forecast_horizon=1,
+        method="exact",
+        model=bambi_model,
+        sample_kwargs=sample_kwargs,
+    )
+    expected = lfo_cv(
+        data,
+        min_observations=7,
+        forecast_horizon=1,
+        method="exact",
+        model=model,
+        sample_kwargs=sample_kwargs,
+    )
+
+    np.testing.assert_allclose(result.elpd, expected.elpd)
