@@ -454,6 +454,17 @@ def test_rhat_circular_different_directions(rng):
     assert array_stats.rhat(ary, circular=True) > 1.5
 
 
+def test_rhat_circular_antipodal_chains(rng):
+    ary = rng.vonmises(mu=0, kappa=50, size=(4, 1000))
+    ary[2:] = np.angle(np.exp(1j * (ary[2:] + np.pi)))
+    assert array_stats.rhat(ary, circular=True) > 1.5
+
+
+def test_rhat_circular_near_uniform(rng):
+    ary = rng.uniform(-np.pi, np.pi, size=(4, 1000))
+    assert array_stats.rhat(ary, circular=True) < GOOD_RHAT
+
+
 @pytest.mark.parametrize("method", ("bulk", "tail"))
 def test_ess_circular_2pi_shifts(rng, method):
     ary = rng.vonmises(mu=np.pi - 0.1, kappa=50, size=(4, 1000))

@@ -87,15 +87,9 @@ class _DiagnosticsBase(_CoreBase):
         mean = np.arctan2(np.nanmean(np.sin(ary)), np.nanmean(np.cos(ary)))
         return circular_diff(ary, mean)
 
-    @staticmethod
-    def _rhat_circular(ary, rhat_func):
-        """Compute R-hat for angles as the larger R-hat of their sine and cosine."""
-        ary = np.asarray(ary, dtype=float)
-        return np.max([rhat_func(np.sin(ary)), rhat_func(np.cos(ary))])
-
-    def _ess_circular(self, ary, ess_func, **kwargs):
-        """Compute ESS for angles on their deviations from the circular mean."""
-        return ess_func(self._circular_center(ary), **kwargs)
+    def _circular(self, ary, func, **kwargs):
+        """Apply a diagnostic to angles on their deviations from the circular mean."""
+        return func(self._circular_center(ary), **kwargs)
 
     def _rhat(self, ary):  # pylint: disable=no-self-use
         """Compute the rhat for a 2d array."""

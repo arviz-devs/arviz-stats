@@ -247,7 +247,7 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         ary, _ = process_ary_axes(ary, [chain_axis, draw_axis])
         ess_func = getattr(self, f"_ess_{method}")
         if circular:
-            ess_func = partial(self._ess_circular, ess_func=ess_func)
+            ess_func = partial(self._circular, func=ess_func)
 
         func_kwargs = {"relative": relative}
         if prob is not None:
@@ -277,7 +277,7 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         ary, _ = process_ary_axes(ary, [chain_axis, draw_axis])
         rhat_func = getattr(self, f"_rhat_{method}")
         if circular:
-            rhat_func = partial(self._rhat_circular, rhat_func=rhat_func)
+            rhat_func = partial(self._circular, func=rhat_func)
         rhat_array = make_ufunc(rhat_func, n_output=1, n_input=1, n_dims=2, ravel=False)
         return rhat_array(ary)
 
