@@ -1,4 +1,3 @@
-# pylint: disable=too-many-lines
 """Summaries for various statistics and diagnostics."""
 
 import numpy as np
@@ -83,13 +82,8 @@ def summary(
     skipna: bool
         If true ignores nan values when computing the summary statistics. Defaults to false.
     circ_var_names : str or list of str, optional
-        Names of variables that are angles in radians. For these, location statistics
-        (`mean`, `median` and the credible interval bounds) are circular and wrapped to
-        :math:`[-\pi, \pi)`, `sd` is the circular standard deviation, `mcse_mean` uses
-        ``circular=True``, and `mad`, `r_hat` and the remaining diagnostics are computed on
-        the deviations from the circular mean, as with ``circular=True`` in
-        :func:`~arviz_stats.rhat` and :func:`~arviz_stats.ess`. Interval bounds that cross
-        :math:`\pm\pi` have `lb` greater than `ub`.
+        Names of variables that are angles in radians. Their statistics and diagnostics are
+        circular, and interval bounds that cross :math:`\pm\pi` have `lb` greater than `ub`.
 
     Returns
     -------
@@ -193,22 +187,16 @@ def summary(
     if coords is not None:
         dataset = dataset.sel(coords)
 
-    summary_kwargs = {
-        "kind": kind,
-        "sample_dims": sample_dims,
-        "ci_prob": ci_prob,
-        "ci_kind": ci_kind,
-        "skipna": skipna,
-    }
+    summary_args = (kind, sample_dims, ci_prob, ci_kind, skipna)
     circ_var_names = _validate_circ_var_names(circ_var_names, dataset)
     if circ_var_names:
         lin_vars = [var for var in dataset.data_vars if var not in circ_var_names]
-        results = [_circular_summary_dataset(dataset[circ_var_names], **summary_kwargs)]
+        results = [_circular_summary_dataset(dataset[circ_var_names], *summary_args)]
         if lin_vars:
-            results.append(_summary_dataset(dataset[lin_vars], **summary_kwargs))
+            results.append(_summary_dataset(dataset[lin_vars], *summary_args))
         summary_result = xr.merge(results, join="exact")[list(dataset.data_vars)]
     else:
-        summary_result = _summary_dataset(dataset, **summary_kwargs)
+        summary_result = _summary_dataset(dataset, *summary_args)
 
     if fmt == "wide":
         summary_result = dataset_to_dataframe(summary_result, sample_dims=["summary"]).T
@@ -318,33 +306,18 @@ def _summary_dataset(dataset, kind, sample_dims, ci_prob, ci_kind, skipna):
 
 def _validate_circ_var_names(circ_var_names, dataset):
     """Return `circ_var_names` as a list of variables present in `dataset`."""
-    if circ_var_names is None:
-        return []
-    if isinstance(circ_var_names, str):
-        circ_var_names = [circ_var_names]
+    circ_var_names = [circ_var_names] if isinstance(circ_var_names, str) else circ_var_names or []
     missing = [var for var in circ_var_names if var not in dataset.data_vars]
     if missing:
         raise KeyError(f"circ_var_names not found in the summarized variables: {missing}")
     return list(circ_var_names)
 
 
-def _circular_summary_dataset(dataset, kind, sample_dims, ci_prob, ci_kind, skipna):
-    r"""Compute the summary of angular variables.
-
-    Most statistics are computed on the deviations from the circular mean, which removes
-    :math:`2\pi` shifts and moves the wrapping seam away from the posterior mass. Location
-    statistics are shifted back and wrapped.
-    """
+def _circular_summary_dataset(dataset, kind, sample_dims, *args):
+    """Summarize angles on their deviations from the circular mean, shifting locations back."""
     dims = validate_dims(sample_dims)
     center = circular_mean(dataset, dims=dims)
-    result = _summary_dataset(
-        circular_diff(dataset, center),
-        kind=kind,
-        sample_dims=sample_dims,
-        ci_prob=ci_prob,
-        ci_kind=ci_kind,
-        skipna=skipna,
-    )
+    result = _summary_dataset(circular_diff(dataset, center), kind, sample_dims, *args)
     rows = list(result.summary.values)
     location = [row for row in rows if row == "median" or row.endswith(("_lb", "_ub"))]
     if location:
@@ -353,9 +326,7 @@ def _circular_summary_dataset(dataset, kind, sample_dims, ci_prob, ci_kind, skip
     replacements = {
         "mean": lambda: center,
         "sd": lambda: circular_sd(dataset, dims=dims),
-        "mcse_mean": lambda: dataset.azstats.mcse(
-            sample_dims=sample_dims, method="mean", circular=True
-        ),
+        "mcse_mean": lambda: dataset.azstats.mcse(sample_dims=sample_dims, circular=True),
     }
     for row, compute in replacements.items():
         if row in rows:
