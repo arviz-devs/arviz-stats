@@ -182,12 +182,11 @@ def loo_expectations(
     else:
         h_draws = h_draws.broadcast_like(log_likelihood, exclude=sample_dims)
 
+    log_ratios = -log_likelihood
     if log_weights is not None:
-        raw_weights = log_weights
         psis_kwargs = {"log_weights": log_weights, "pareto_k": pareto_k}
     else:
-        raw_weights = -log_likelihood
-        psis_kwargs = {"log_ratios": raw_weights}
+        psis_kwargs = {"log_ratios": log_ratios}
 
     def _broadcast_to_h_draws(values):
         if isinstance(h_draws, xr.Dataset):
@@ -203,7 +202,7 @@ def loo_expectations(
             )
         return values.broadcast_like(h_draws, exclude=sample_dims)
 
-    weights = _broadcast_to_h_draws(raw_weights)
+    weights = _broadcast_to_h_draws(log_ratios)
     psis_kwargs = {
         key: _broadcast_to_h_draws(val) if isinstance(val, (xr.DataArray | xr.Dataset)) else val
         for key, val in psis_kwargs.items()

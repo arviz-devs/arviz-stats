@@ -304,7 +304,7 @@ def test_loo_expectations_circular(centered_eight, kind):
 
 @pytest.mark.parametrize("kind", ["mean", "var", "sd", "median"])
 def test_loo_expectations_precomputed_weights(centered_eight, kind):
-    result_auto, _ = loo_expectations(centered_eight, kind=kind)
+    result_auto, khat_auto = loo_expectations(centered_eight, kind=kind)
 
     var_name = "obs"
     log_likelihood = get_log_likelihood_dataset(centered_eight, var_names=var_name)
@@ -316,7 +316,7 @@ def test_loo_expectations_precomputed_weights(centered_eight, kind):
         r_eff=r_eff,
     )
 
-    result_precomputed, _ = loo_expectations(
+    result_precomputed, khat_precomputed = loo_expectations(
         centered_eight,
         kind=kind,
         log_weights=log_weights_computed,
@@ -324,11 +324,12 @@ def test_loo_expectations_precomputed_weights(centered_eight, kind):
     )
 
     assert_allclose(result_precomputed.values, result_auto.values, rtol=1e-10)
+    assert_allclose(khat_precomputed.values, khat_auto.values, rtol=1e-10)
 
 
 def test_loo_expectations_quantile_precomputed_weights(centered_eight):
     probs = [0.25, 0.75]
-    result_auto, _ = loo_expectations(centered_eight, kind="quantile", probs=probs)
+    result_auto, khat_auto = loo_expectations(centered_eight, kind="quantile", probs=probs)
 
     var_name = "obs"
     log_likelihood = get_log_likelihood_dataset(centered_eight, var_names=var_name)
@@ -340,7 +341,7 @@ def test_loo_expectations_quantile_precomputed_weights(centered_eight):
         r_eff=r_eff,
     )
 
-    result_precomputed, _ = loo_expectations(
+    result_precomputed, khat_precomputed = loo_expectations(
         centered_eight,
         kind="quantile",
         probs=probs,
@@ -349,3 +350,4 @@ def test_loo_expectations_quantile_precomputed_weights(centered_eight):
     )
 
     assert_allclose(result_precomputed.values, result_auto.values, rtol=1e-10)
+    assert_allclose(khat_precomputed.values, khat_auto.values, rtol=1e-10)
