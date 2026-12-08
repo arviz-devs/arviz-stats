@@ -3,7 +3,6 @@
 import numpy as np
 import xarray as xr
 from arviz_base import convert_to_datatree
-from scipy.special import logsumexp
 
 from arviz_stats.loo.loo import loo
 
@@ -65,7 +64,6 @@ def loo_resample(
         arXiv preprint https://arxiv.org/abs/1507.02646
     """
     data = convert_to_datatree(data)
-    sample_dims = ["chain", "draw"]
 
     if var_names is None:
         var_names = list(data.observed_data.data_vars)
@@ -77,8 +75,6 @@ def loo_resample(
 
     if random_state is None:
         rng = np.random.default_rng(31247)
-    elif isinstance(random_state, np.random.Generator):
-        rng = random_state
     else:
         rng = np.random.default_rng(random_state)
 
@@ -89,31 +85,11 @@ def loo_resample(
         else:
             lw_var = loo(data, pointwise=True, var_name=var_name).log_weights
 
-        pp = data.posterior_predictive[var_name]
-        obs_dims = [d for d in pp.dims if d not in sample_dims]
-        pp_flat = pp.stack(__sample__=sample_dims).transpose("__sample__", *obs_dims)
-        lw_flat = lw_var.stack(__sample__=sample_dims).transpose("__sample__", *obs_dims)
-
-        n_draws = pp_flat.sizes["__sample__"]
-        obs_shape = pp_flat.shape[1:]
-        pp_2d = pp_flat.values.reshape(n_draws, -1)
-        lw_2d = lw_flat.values.reshape(n_draws, -1)
-        probs = np.exp(lw_2d - logsumexp(lw_2d, axis=0))
-
-        resamples = np.empty_like(pp_2d)
-        for j in range(pp_2d.shape[1]):
-            resamples[:, j] = rng.choice(pp_2d[:, j], size=n_draws, p=probs[:, j])
-
-        resampled_da = xr.DataArray(
-            resamples.reshape(1, n_draws, *obs_shape),
-            dims=["chain", "draw", *obs_dims],
-            coords={
-                "chain": np.arange(1),
-                "draw": np.arange(n_draws),
-                **{d: pp.coords[d] for d in obs_dims},
-            },
-            name=var_name,
+        resampled_da = data.posterior_predictive[var_name].azstats.loo_resample(
+            log_weights=lw_var,
+            random_state=rng,
         )
+        resampled_da.name = var_name
         resampled_pp[var_name] = resampled_da
 
     pp_ds = xr.Dataset(resampled_pp)

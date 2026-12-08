@@ -538,6 +538,40 @@ class _DiagnosticsBase(_CoreBase):
             return pit.reshape(obs_shape)
         return pit[0]
 
+    def _loo_resample(self, ary, log_weights, rng=None):
+        """Resample draws using PSIS-LOO weights.
+
+        Parameters
+        ----------
+        ary : np.ndarray
+            Array of posterior predictive samples with shape ``(*obs_shape, n_draws)``.
+        log_weights : np.ndarray
+            Array of pre-computed PSIS log weights with shape ``(*obs_shape, n_draws)``.
+        rng : np.random.Generator, optional
+            Random number generator for resampling.
+        """
+        ary = np.asarray(ary)
+        log_weights = np.asarray(log_weights, dtype=float)
+
+        obs_shape = ary.shape[:-1]
+        n_draws = ary.shape[-1]
+        ary_2d = ary.reshape(-1, n_draws)
+        log_weights_2d = log_weights.reshape(-1, n_draws)
+
+        log_norm = logsumexp(log_weights_2d, axis=-1, keepdims=True)
+        probs = np.exp(log_weights_2d - log_norm)
+
+        if rng is None:
+            rng = np.random.default_rng(31247)
+
+        resamples = np.empty_like(ary_2d)
+        for j in range(ary_2d.shape[0]):
+            resamples[j] = rng.choice(ary_2d[j], size=n_draws, p=probs[j])
+
+        if obs_shape:
+            return resamples.reshape(*obs_shape, n_draws)
+        return resamples[0]
+
     def _loo_expectation(self, ary, log_weights, kind):
         """
         Compute weighted expectation for a single observation.

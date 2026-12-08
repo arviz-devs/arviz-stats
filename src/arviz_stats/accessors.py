@@ -256,6 +256,26 @@ class _BaseAccessor:
             **kwargs,
         )
 
+    def loo_resample(
+        self,
+        log_ratios=None,
+        r_eff=1.0,
+        log_weights=None,
+        sample_dims=None,
+        random_state=None,
+        **kwargs,
+    ):
+        """Resample posterior predictive draws with PSIS-LOO-CV weights."""
+        return self._apply(
+            "loo_resample",
+            log_ratios=log_ratios,
+            r_eff=r_eff,
+            log_weights=log_weights,
+            sample_dims=sample_dims,
+            random_state=random_state,
+            **kwargs,
+        )
+
     def loo_expectation(
         self,
         log_ratios=None,

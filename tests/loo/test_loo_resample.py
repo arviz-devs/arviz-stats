@@ -75,3 +75,20 @@ def test_loo_resample_multidimensional_obs():
     res = loo_resample(dt, log_weights=lw)
     assert res.posterior_predictive["y"].dims == ("chain", "draw", "school", "measurement")
     assert res.posterior_predictive["y"].shape == (1, 100, 3, 4)
+
+
+def test_loo_resample_accessor_sample_dims_and_log_ratios():
+    rng = np.random.default_rng(11)
+    pp = xr.DataArray(
+        rng.normal(size=(40, 3)),
+        dims=["sample", "obs"],
+        coords={"sample": np.arange(40), "obs": ["x", "y", "z"]},
+    )
+    log_ratios = xr.DataArray(rng.normal(size=(40, 3)), dims=["sample", "obs"])
+
+    res = pp.azstats.loo_resample(log_ratios=log_ratios, sample_dims=["sample"], random_state=7)
+    assert res.dims == ("chain", "draw", "obs")
+    assert res.shape == (1, 40, 3)
+
+    with pytest.raises(ValueError, match="Either log_ratios or log_weights must be provided"):
+        pp.azstats.loo_resample(sample_dims=["sample"])

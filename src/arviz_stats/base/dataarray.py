@@ -998,6 +998,64 @@ class BaseDataArray:
         )
         return pit_values, pareto_k
 
+    def loo_resample(
+        self,
+        da,
+        log_ratios=None,
+        r_eff=1.0,
+        log_weights=None,
+        sample_dims=None,
+        random_state=None,
+    ):
+        """Resample posterior predictive draws on DataArray input.
+
+        Parameters
+        ----------
+        da : DataArray
+            Posterior predictive samples.
+        log_ratios : DataArray, optional
+            Log importance ratios (typically -log_likelihood). If provided,
+            PSIS will be computed internally.
+        r_eff : float, default 1.0
+            Relative effective sample size.
+        log_weights : DataArray, optional
+            Pre-computed PSIS log weights.
+        sample_dims : list of str, optional
+            Sample dimensions. Defaults to ["chain", "draw"].
+        random_state : int or Generator, optional
+            Random seed or Generator for resampling. If None, uses seed 31247.
+
+        Returns
+        -------
+        resampled : DataArray
+            Resampled draws with dimensions ``("chain", "draw", *obs_dims)``.
+        """
+        dims, chain_axis, draw_axis = validate_dims_chain_draw_axis(sample_dims)
+        if log_weights is None:
+            if log_ratios is None:
+                raise ValueError("Either log_ratios or log_weights must be provided")
+            log_weights, _ = self.psislw(-log_ratios, r_eff=r_eff, dim=list(dims))
+
+        resampled = apply_ufunc(
+            self.array_class.loo_resample,
+            da,
+            log_weights,
+            input_core_dims=[dims, dims],
+            output_core_dims=[["draw"]],
+            exclude_dims=set(dims),
+            kwargs={
+                "chain_axis": chain_axis,
+                "draw_axis": draw_axis,
+                "random_state": random_state,
+            },
+        )
+        obs_dims = [d for d in resampled.dims if d != "draw"]
+        return (
+            resampled.expand_dims(chain=[0])
+            .assign_coords(draw=np.arange(resampled.sizes["draw"]))
+            .transpose("chain", "draw", *obs_dims)
+        )
+
     def loo_expectation(
         self,
         da,

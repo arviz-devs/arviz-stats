@@ -18,7 +18,14 @@ xr = importorskip("xarray")
 
 from numpy.testing import assert_allclose, assert_array_equal
 
-from arviz_stats import loo, loo_approximate_posterior, loo_influence, loo_pit, loo_score
+from arviz_stats import (
+    loo,
+    loo_approximate_posterior,
+    loo_influence,
+    loo_pit,
+    loo_resample,
+    loo_score,
+)
 from arviz_stats.loo.loo_helper import _get_r_eff, _prepare_loo_inputs
 from arviz_stats.utils import get_log_likelihood_dataset
 
@@ -1432,6 +1439,55 @@ class TestLooPit:
 
         assert pit_values.shape == (1,)
         assert 0 <= pit_values[0] <= 1
+
+
+class TestLooResample:
+    def test_loo_resample_basic(self, array_stats, centered_eight):
+        log_lik = get_log_likelihood_dataset(centered_eight, var_names="obs")["obs"]
+        n_samples = log_lik.chain.size * log_lik.draw.size
+        reff = _get_r_eff(centered_eight, n_samples)
+
+        log_weights_ds, _ = log_lik.azstats.psislw(r_eff=reff)
+        log_weights_xr = log_weights_ds.transpose("chain", "draw", "school")
+
+        y_pred = centered_eight.posterior_predictive["obs"].values
+        log_weights = log_weights_xr.values
+
+        res = array_stats.loo_resample(y_pred, log_weights, chain_axis=0, draw_axis=1)
+        assert res.shape == (y_pred.shape[2], n_samples)
+
+    def test_loo_resample_chain_axis_none(self, array_stats, centered_eight):
+        y_pred = centered_eight.posterior_predictive["obs"].values
+        y_pred_flat = y_pred.reshape(-1, y_pred.shape[-1])
+        lw_flat = np.zeros_like(y_pred_flat)
+
+        res1 = array_stats.loo_resample(
+            y_pred_flat, lw_flat, chain_axis=None, draw_axis=0, random_state=42
+        )
+        res2 = array_stats.loo_resample(
+            y_pred_flat, lw_flat, chain_axis=None, draw_axis=0, random_state=42
+        )
+        assert res1.shape == (y_pred_flat.shape[1], y_pred_flat.shape[0])
+        assert_array_equal(res1, res2)
+
+    @pytest.mark.filterwarnings("ignore:Estimated shape parameter:UserWarning")
+    def test_loo_resample_matches_xarray(self, array_stats, centered_eight):
+        log_lik = get_log_likelihood_dataset(centered_eight, var_names="obs")["obs"]
+        n_samples = log_lik.chain.size * log_lik.draw.size
+        reff = _get_r_eff(centered_eight, n_samples)
+
+        log_weights_ds, _ = log_lik.azstats.psislw(r_eff=reff)
+        log_weights_xr = log_weights_ds.transpose("chain", "draw", "school")
+
+        res_xr = loo_resample(centered_eight, log_weights=log_weights_xr, random_state=99)
+        res_arr = array_stats.loo_resample(
+            centered_eight.posterior_predictive["obs"].values,
+            log_weights_xr.values,
+            chain_axis=0,
+            draw_axis=1,
+            random_state=99,
+        )
+        assert_array_equal(res_arr, res_xr.posterior_predictive["obs"].values[0].T)
 
 
 class TestLooExpectation:
