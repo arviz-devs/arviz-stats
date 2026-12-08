@@ -77,8 +77,6 @@ def loo_resample(
 
     if random_state is None:
         rng = np.random.default_rng(31247)
-    elif isinstance(random_state, np.random.Generator):
-        rng = random_state
     else:
         rng = np.random.default_rng(random_state)
 
