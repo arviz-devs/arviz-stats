@@ -646,6 +646,34 @@ def test_summary_circ_var_names(rng, kind):
         assert linear.loc["theta", "r_hat"] > 1.5
 
 
+@pytest.mark.parametrize("kind", ["all", "all_median", "stats", "stats_median"])
+def test_summary_circ_var_names_spread_and_bounds(rng, kind):
+    # The interval crosses the seam at pi, so its wrapped lower bound is above its upper bound.
+    theta = rng.vonmises(mu=np.pi - 0.1, kappa=50, size=(4, 1000))
+    theta += 2 * np.pi * np.array([0, 1, -1, 2])[:, None]
+    result = summary(
+        xr.Dataset({"theta": (("chain", "draw"), theta)}),
+        kind=kind,
+        circ_var_names="theta",
+        round_to="none",
+    ).loc["theta"]
+    center = np.arctan2(np.sin(theta).mean(), np.cos(theta).mean())
+    centred = np.angle(np.exp(1j * (theta - center)))
+    reference = summary(
+        xr.Dataset({"theta": (("chain", "draw"), centred)}), kind=kind, round_to="none"
+    ).loc["theta"]
+    if "sd" in result:
+        assert_allclose(result["sd"], np.sqrt(-2 * np.log(np.abs(np.exp(1j * theta).mean()))))
+    if "mad" in result:
+        assert_allclose(result["mad"], reference["mad"])
+    bounds = [col for col in result.index if col.endswith(("_lb", "_ub"))]
+    assert len(bounds) == 2
+    for col in bounds:
+        assert_allclose(result[col], np.angle(np.exp(1j * (reference[col] + center))))
+    lower, upper = sorted(bounds)
+    assert result[lower] > result[upper]
+
+
 def test_summary_circ_var_names_missing(centered_eight):
     with pytest.raises(KeyError, match="circ_var_names"):
         summary(centered_eight, var_names=["mu"], circ_var_names=["theta"])
