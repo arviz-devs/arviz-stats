@@ -75,17 +75,9 @@ class _DiagnosticsBase(_CoreBase):
         ary = self._z_scale(ary)
         return ary
 
-    @staticmethod
-    def _circular_center(ary):
-        r"""Express angles as wrapped deviations from their circular mean.
-
-        The result lies in :math:`[-\pi, \pi)` around 0, so draws that differ by
-        multiples of :math:`2\pi` map to the same value and none sit at the wrapping seam
-        unless the distribution is close to uniform.
-        """
-        ary = np.asarray(ary, dtype=float)
-        mean = np.arctan2(np.nanmean(np.sin(ary)), np.nanmean(np.cos(ary)))
-        return circular_diff(ary, mean)
+    def _circular_center(self, ary):
+        """Express angles as wrapped deviations from their pooled circular mean."""
+        return self._circular_standardize(ary - self.circular_mean(ary))
 
     def _circular(self, ary, func, **kwargs):
         """Apply a diagnostic to angles on their deviations from the circular mean."""

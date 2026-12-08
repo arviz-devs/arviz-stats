@@ -268,15 +268,8 @@ def rhat(
     With ``circular=True`` the draws are first centred on their pooled circular mean
     :math:`\bar\theta` and wrapped,
     :math:`\theta' = ((\theta - \bar\theta + \pi) \bmod 2\pi) - \pi`, and the selected
-    method is applied to :math:`\theta'`, as :func:`~arviz_stats.ess` and
-    :func:`~arviz_stats.mcse` do with ``circular=True``. For an angle, the target is periodic,
-    so chains can agree on a direction while differing by multiples of :math:`2\pi`, and a
-    posterior centred near :math:`\pm\pi` is split at the wrapping seam. R-hat on the raw
-    draws reports both as non-convergence. Centring maps draws that differ by :math:`2\pi` to
-    the same value and moves the seam opposite the posterior mass. Use it for angular
-    quantities such as mean directions, contrasts between mean directions and offsets between
-    directions. Continuous slopes on a mean direction and concentration parameters are
-    not angles and should use the default.
+    method is applied to :math:`\theta'`. Draws that differ by :math:`2\pi` map to the same
+    value and the wrapping seam moves opposite the posterior mass.
 
     References
     ----------
