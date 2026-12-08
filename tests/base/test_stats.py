@@ -3,7 +3,7 @@
 # pylint: disable=redefined-outer-name
 import numpy as np
 import pytest
-from numpy.testing import assert_array_almost_equal, assert_array_equal
+from numpy.testing import assert_allclose, assert_array_almost_equal, assert_array_equal
 from scipy.stats import bernoulli, norm, poisson
 
 from ..helpers import importorskip
@@ -168,6 +168,24 @@ def test_hdi_multimodal_unimodal_discrete_consistent(dist, prob):
     intervals_unimodal = sample.azstats.hdi(dim="sample", method="nearest", prob=prob)
     intervals = intervals.squeeze("mode")
     assert_array_equal(intervals, intervals_unimodal)
+
+
+def test_hdi_multimodal_contains_prob(non_centered_eight):
+    # tau has a long tail in the prior, so the KDE cells are wide
+    tau = non_centered_eight.prior["tau"]
+    intervals = tau.azstats.hdi(method="multimodal", prob=0.89)
+    inside = (tau >= intervals.sel(ci_bound="lower")) & (tau <= intervals.sel(ci_bound="upper"))
+    assert_allclose(inside.any("tau_mode").mean(), 0.89, atol=0.01)
+
+
+def test_hdi_multimodal_discrete_bin_edges():
+    x = np.repeat([1, 3, 5, 7], [5, 45, 45, 5])
+    sample = azb.ndarray_to_dataarray(x, "x", sample_dims=["sample"])
+    intervals = sample.azstats.hdi(
+        dim="sample", method="multimodal", prob=0.9, bins=np.array([0, 2, 4, 6, 8])
+    )
+    # the bins [2, 4) and [4, 6) hold 90% of the values
+    assert_array_equal(intervals, [[2, 6]])
 
 
 def test_hdi_multimodal_multivars():

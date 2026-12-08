@@ -504,6 +504,10 @@ class _CoreBase:
             hdi_intervals, interval_probs = self._hdi_from_bin_probabilities(
                 bins, bin_probs, prob, circular, dx
             )
+            # bins are the cell centers, the intervals go up to the cell edges
+            hdi_intervals = hdi_intervals + np.array([-dx / 2, dx / 2])
+            if circular:
+                hdi_intervals = self._circular_standardize(hdi_intervals)
 
         return self._pad_hdi_to_maxmodes(hdi_intervals, interval_probs, max_modes)
 
@@ -515,15 +519,18 @@ class _CoreBase:
             bins, counts = np.unique(ary, return_counts=True)
             bin_probs = counts / len(ary)
             dx = 1
+            half_width = 0
         else:
             counts, edges = self._histogram(ary, bins=bins)
             bins = 0.5 * (edges[1:] + edges[:-1])
             bin_probs = counts / counts.sum()
             dx = bins[1] - bins[0]
+            half_width = dx / 2
 
         hdi_intervals, interval_probs = self._hdi_from_bin_probabilities(
             bins, bin_probs, prob, False, dx
         )
+        hdi_intervals = hdi_intervals + np.array([-half_width, half_width])
 
         return self._pad_hdi_to_maxmodes(hdi_intervals, interval_probs, max_modes)
 
