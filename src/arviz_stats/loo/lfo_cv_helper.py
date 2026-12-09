@@ -116,7 +116,14 @@ def lfo_from_pymc(idata, *, model=None, var_name=None, time_dim="time", sample_k
     except TypeError as err:
         raise ValueError("A PyMC model is required to build the sampling wrapper.") from err
 
-    _, var_name = _get_observed_rv(model, idata, var_name)
+    observed_rv, var_name = _get_observed_rv(model, idata, var_name)
+    log_lik_ndim = model.logp(vars=[observed_rv], sum=False)[0].ndim
+    if log_lik_ndim != 1:
+        raise ValueError(
+            "Building an LFO-CV wrapper requires a 1D pointwise log likelihood "
+            f"(one term per time point) for `{var_name}`, got {log_lik_ndim}D. "
+            "Pass a custom `SamplingWrapper` via `wrapper` instead."
+        )
 
     class PyMCWrapper(SamplingWrapper):  # pylint: disable=abstract-method
         def sel_observations(self, idx):
@@ -129,7 +136,7 @@ def lfo_from_pymc(idata, *, model=None, var_name=None, time_dim="time", sample_k
                 observed = refit_model.rvs_to_values[observed_rv]
                 log_lik = refit_model.logp(vars=[observed_rv], sum=False)[0]
                 train_log_lik = pt.set_subtensor(log_lik[modified_observed_data], 0)
-                pm.Potential(f"{var_name}_train", train_log_lik.sum())
+                pm.Potential(f"__{var_name}_lfo_train__", train_log_lik.sum())
             refit_model = pm.do(refit_model, {var_name: observed})
             with refit_model:
                 fit = pm.sample(**self.sample_kwargs)

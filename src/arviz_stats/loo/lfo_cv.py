@@ -166,7 +166,9 @@ def lfo_cv(
 
     method = _validate_lfo_method(method)
 
-    if wrapper is None and model is not None:
+    if wrapper is None:
+        if model is None:
+            raise ValueError("Either `wrapper` or `model` must be provided.")
         backend = getattr(model, "backend", None)
         if backend is not None:
             model = backend.model
