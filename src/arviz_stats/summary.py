@@ -6,6 +6,7 @@ import xarray as xr
 from arviz_base import dataset_to_dataframe, extract, rcParams, references_to_dataset
 from xarray_einstats import stats
 
+from arviz_stats.base.circular_utils import circular_diff, circular_mean, circular_sd
 from arviz_stats.base.stats_utils import get_decimal_places_from_se, round_num
 from arviz_stats.utils import _apply_multi_input_function
 from arviz_stats.validate import validate_dims
@@ -26,8 +27,9 @@ def summary(
     ci_kind=None,
     round_to="auto",
     skipna=False,
+    circ_var_names=None,
 ):
-    """
+    r"""
     Create a data frame with summary statistics and or diagnostics.
 
     Parameters
@@ -79,6 +81,9 @@ def summary(
 
     skipna: bool
         If true ignores nan values when computing the summary statistics. Defaults to false.
+    circ_var_names : str or list of str, optional
+        Names of variables that are angles in radians. Their statistics and diagnostics are
+        circular, and interval bounds that cross :math:`\pm\pi` have `lb` greater than `ub`.
 
     Returns
     -------
@@ -170,8 +175,6 @@ def summary(
     else:
         round_val = round_to
 
-    ci_perc = int(ci_prob * 100)
-
     dataset = extract(
         data,
         var_names=var_names,
@@ -184,6 +187,43 @@ def summary(
     if coords is not None:
         dataset = dataset.sel(coords)
 
+    summary_args = (kind, sample_dims, ci_prob, ci_kind, skipna)
+    circ_var_names = _validate_circ_var_names(circ_var_names, dataset)
+    if circ_var_names:
+        lin_vars = [var for var in dataset.data_vars if var not in circ_var_names]
+        results = [_circular_summary_dataset(dataset[circ_var_names], *summary_args)]
+        if lin_vars:
+            results.append(_summary_dataset(dataset[lin_vars], *summary_args))
+        summary_result = xr.merge(results, join="exact")[list(dataset.data_vars)]
+    else:
+        summary_result = _summary_dataset(dataset, *summary_args)
+
+    if fmt == "wide":
+        summary_result = dataset_to_dataframe(summary_result, sample_dims=["summary"]).T
+    elif fmt == "long":
+        summary_result = summary_result.to_dataframe().reset_index().set_index("summary")
+        summary_result.index = list(summary_result.index)
+
+    if fmt == "xarray":
+        if round_to not in ("None", "none"):
+            summary_result = xr.apply_ufunc(round_num, summary_result, round_val, vectorize=True)
+    else:
+        if round_to == "auto":
+            if fmt == "long":
+                fmt_map = _build_fmt_map_long(summary_result, round_val)
+            else:
+                fmt_map = _build_fmt_map(summary_result, round_val)
+            summary_result = SummaryDataFrame(summary_result, fmt_map=fmt_map)
+        else:
+            if round_to not in ("None", "none"):
+                summary_result = summary_result.map(lambda x: round_num(x, round_val))
+
+    return summary_result
+
+
+def _summary_dataset(dataset, kind, sample_dims, ci_prob, ci_kind, skipna):
+    """Compute the summary statistics of `dataset` along a new ``summary`` dimension."""
+    ci_perc = int(ci_prob * 100)
     to_concat = []
 
     if kind in ["stats", "all"]:
@@ -261,29 +301,38 @@ def summary(
 
         to_concat.extend((mcse_mean, ess_mean, min_ss))
 
-    summary_result = xr.concat(to_concat, dim="summary")
+    return xr.concat(to_concat, dim="summary")
 
-    if fmt == "wide":
-        summary_result = dataset_to_dataframe(summary_result, sample_dims=["summary"]).T
-    elif fmt == "long":
-        summary_result = summary_result.to_dataframe().reset_index().set_index("summary")
-        summary_result.index = list(summary_result.index)
 
-    if fmt == "xarray":
-        if round_to not in ("None", "none"):
-            summary_result = xr.apply_ufunc(round_num, summary_result, round_val, vectorize=True)
-    else:
-        if round_to == "auto":
-            if fmt == "long":
-                fmt_map = _build_fmt_map_long(summary_result, round_val)
-            else:
-                fmt_map = _build_fmt_map(summary_result, round_val)
-            summary_result = SummaryDataFrame(summary_result, fmt_map=fmt_map)
-        else:
-            if round_to not in ("None", "none"):
-                summary_result = summary_result.map(lambda x: round_num(x, round_val))
+def _validate_circ_var_names(circ_var_names, dataset):
+    """Return `circ_var_names` as a list of variables present in `dataset`."""
+    circ_var_names = [circ_var_names] if isinstance(circ_var_names, str) else circ_var_names or []
+    missing = [var for var in circ_var_names if var not in dataset.data_vars]
+    if missing:
+        raise KeyError(f"circ_var_names not found in the summarized variables: {missing}")
+    return list(circ_var_names)
 
-    return summary_result
+
+def _circular_summary_dataset(dataset, kind, sample_dims, *args):
+    """Summarize angles on their deviations from the circular mean, shifting locations back."""
+    dims = validate_dims(sample_dims)
+    center = circular_mean(dataset, dims=dims)
+    result = _summary_dataset(circular_diff(dataset, center), kind, sample_dims, *args)
+    rows = list(result.summary.values)
+    location = [row for row in rows if row == "median" or row.endswith(("_lb", "_ub"))]
+    if location:
+        shifted = circular_diff(result + center, 0)
+        result = xr.where(result.summary.isin(location), shifted, result)
+    replacements = {
+        "mean": lambda: center,
+        "sd": lambda: circular_sd(dataset, dims=dims),
+        "mcse_mean": lambda: dataset.azstats.mcse(sample_dims=sample_dims, circular=True),
+    }
+    for row, compute in replacements.items():
+        if row in rows:
+            value = compute().expand_dims(summary=[row])
+            result = xr.where(result.summary == row, value.reindex(summary=rows), result)
+    return result.transpose("summary", ...)
 
 
 def _format_ess(val):

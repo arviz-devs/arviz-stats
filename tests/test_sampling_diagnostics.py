@@ -275,3 +275,13 @@ def test_groupby_keeps_sample_dims_order(centered_eight, func):
     result = func(da.groupby("run"))
     expected = [func(da.isel(chain=chains)) for chains in ([0, 1], [2, 3])]
     np.testing.assert_allclose(result.values, expected)
+
+
+def test_rhat_ess_circular_dataset(rng):
+    draws = rng.vonmises(mu=np.pi - 0.1, kappa=50, size=(4, 500))
+    draws = draws + 2 * np.pi * np.array([0, 1, -1, 2])[:, None]
+    ds = xr.Dataset({"theta": (("chain", "draw"), draws)})
+    assert rhat(ds)["theta"] > 1.5
+    assert rhat(ds, circular=True)["theta"] < 1.05
+    assert ess(ds, circular=True)["theta"] > 1000
+    assert ess(ds)["theta"] < 100

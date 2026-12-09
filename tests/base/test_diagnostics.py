@@ -432,6 +432,47 @@ def test_mcse_array_circular(rng, mcse_method):
     np.testing.assert_allclose(mcse_hat0, mcse_hat1, rtol=0, atol=1e-3)
 
 
+def test_mcse_array_circular_2pi_shifts(rng):
+    ary = rng.vonmises(mu=0.5, kappa=50, size=(4, 1000))
+    shifted = ary + 2 * np.pi * np.arange(4)[:, None]
+    for method in ("mean", "median"):
+        mcse_hat0 = array_stats.mcse(ary, method=method, circular=True)
+        mcse_hat1 = array_stats.mcse(shifted, method=method, circular=True)
+        np.testing.assert_allclose(mcse_hat0, mcse_hat1, rtol=1e-6)
+
+
+def test_rhat_circular_2pi_shifts(rng):
+    ary = rng.vonmises(mu=np.pi - 0.1, kappa=50, size=(4, 1000))
+    shifted = ary + 2 * np.pi * np.array([0, 1, -1, 2])[:, None]
+    assert array_stats.rhat(shifted) > 1.5
+    assert array_stats.rhat(shifted, circular=True) < GOOD_RHAT
+
+
+def test_rhat_circular_different_directions(rng):
+    ary = rng.vonmises(mu=0, kappa=50, size=(4, 1000))
+    ary[2:] += np.pi / 2
+    assert array_stats.rhat(ary, circular=True) > 1.5
+
+
+def test_rhat_circular_antipodal_chains(rng):
+    ary = rng.vonmises(mu=0, kappa=50, size=(4, 1000))
+    ary[2:] = np.angle(np.exp(1j * (ary[2:] + np.pi)))
+    assert array_stats.rhat(ary, circular=True) > 1.5
+
+
+@pytest.mark.parametrize("method", ("bulk", "tail"))
+def test_ess_circular_2pi_shifts(rng, method):
+    ary = rng.vonmises(mu=np.pi - 0.1, kappa=50, size=(4, 1000))
+    shifted = ary + 2 * np.pi * np.array([0, 1, -1, 2])[:, None]
+    centred = np.angle(np.exp(1j * (ary - np.pi + 0.1)))
+    prob = 0.05 if method == "tail" else None
+    np.testing.assert_allclose(
+        array_stats.ess(shifted, method=method, prob=prob, circular=True),
+        array_stats.ess(centred, method=method, prob=prob),
+        rtol=0.01,
+    )
+
+
 def test_mcse_ndarray_axis(rng):
     ary = rng.normal(size=(3, 100, 5))
     mcse_data = array_stats.mcse(ary, chain_axis=0, draw_axis=1)

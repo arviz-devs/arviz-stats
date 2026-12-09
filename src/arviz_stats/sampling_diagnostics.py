@@ -21,6 +21,7 @@ def ess(
     method="bulk",
     relative=False,
     prob=None,
+    circular=False,
     chain_axis=0,
     draw_axis=1,
 ):
@@ -65,6 +66,9 @@ def ess(
         Return relative ess ``ress = ess / n``
     prob : float, or tuple of two floats, optional
         Probability value for "tail", "quantile" or "local" ess functions.
+    circular : bool, default False
+        Whether the data are angles in radians. If True, the ESS is computed on the deviations
+        from the circular mean, wrapped to :math:`[-\pi, \pi)`.
     chain_axis, draw_axis : int, optional
         Integer indicators of the axis that correspond to the chain and the draw dimension.
         `chain_axis` can be ``None``.
@@ -111,6 +115,7 @@ def ess(
             method=method,
             relative=relative,
             prob=prob,
+            circular=circular,
             chain_axis=chain_axis,
             draw_axis=draw_axis,
         )
@@ -126,13 +131,14 @@ def ess(
             method=method,
             relative=relative,
             prob=prob,
+            circular=circular,
         )
 
     if isinstance(data, xr.DataArray):
         if coords is not None:
             data = data.sel(coords)
         return data.azstats.ess(
-            sample_dims=sample_dims, method=method, relative=relative, prob=prob
+            sample_dims=sample_dims, method=method, relative=relative, prob=prob, circular=circular
         )
 
     if isinstance(data, xr.DataTree):
@@ -142,7 +148,12 @@ def ess(
         if coords is not None:
             data = data.sel(coords)
         return data.azstats.ess(
-            sample_dims=sample_dims, group=group, method=method, relative=relative, prob=prob
+            sample_dims=sample_dims,
+            group=group,
+            method=method,
+            relative=relative,
+            prob=prob,
+            circular=circular,
         )
 
     data = convert_to_dataset(data, group=group)
@@ -151,7 +162,9 @@ def ess(
     if coords is not None:
         data = data.sel(coords)
 
-    return data.azstats.ess(sample_dims=sample_dims, method=method, relative=relative, prob=prob)
+    return data.azstats.ess(
+        sample_dims=sample_dims, method=method, relative=relative, prob=prob, circular=circular
+    )
 
 
 def rhat(
@@ -162,6 +175,7 @@ def rhat(
     filter_vars=None,
     coords=None,
     method="rank",
+    circular=False,
     chain_axis=0,
     draw_axis=1,
 ):
@@ -198,6 +212,9 @@ def rhat(
         of the data for which to perform the computation.
     method : {"rank", "identity", "split", "z_scale", "folded"}, default "rank"
         Select the R-hat computation method. See Notes section for more details.
+    circular : bool, default False
+        Whether to treat the data as angles in radians. If True, R-hat is computed on the
+        deviations from the circular mean, wrapped to :math:`[-\pi, \pi)`.
     chain_axis, draw_axis : int, optional
         Integer indicators of the axis that correspond to the chain and the draw dimension.
         `chain_axis` can be ``None``.
@@ -265,6 +282,7 @@ def rhat(
         return get_array_function("rhat")(
             data,
             method=method,
+            circular=circular,
             chain_axis=chain_axis,
             draw_axis=draw_axis,
         )
@@ -278,12 +296,13 @@ def rhat(
             var_names=var_names,
             coords=coords,
             method=method,
+            circular=circular,
         )
 
     if isinstance(data, xr.DataArray):
         if coords is not None:
             data = data.sel(coords)
-        return data.azstats.rhat(sample_dims=sample_dims, method=method)
+        return data.azstats.rhat(sample_dims=sample_dims, method=method, circular=circular)
 
     if isinstance(data, xr.DataTree):
         data = data.azstats.filter_vars(
@@ -291,7 +310,9 @@ def rhat(
         ).datatree
         if coords is not None:
             data = data.sel(coords)
-        return data.azstats.rhat(sample_dims=sample_dims, group=group, method=method)
+        return data.azstats.rhat(
+            sample_dims=sample_dims, group=group, method=method, circular=circular
+        )
 
     data = convert_to_dataset(data, group=group)
 
@@ -299,7 +320,7 @@ def rhat(
     if coords is not None:
         data = data.sel(coords)
 
-    return data.azstats.rhat(sample_dims=sample_dims, method=method)
+    return data.azstats.rhat(sample_dims=sample_dims, method=method, circular=circular)
 
 
 def rhat_nested(

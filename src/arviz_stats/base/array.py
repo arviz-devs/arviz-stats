@@ -6,6 +6,7 @@ batching as necessary.
 """
 
 import warnings
+from functools import partial
 
 import numpy as np
 from scipy.linalg import solve_triangular
@@ -206,7 +207,16 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
             result = result[..., ~np.array(mode_mask), :]
         return result
 
-    def ess(self, ary, chain_axis=-2, draw_axis=-1, method="bulk", relative=False, prob=None):
+    def ess(
+        self,
+        ary,
+        chain_axis=-2,
+        draw_axis=-1,
+        method="bulk",
+        relative=False,
+        prob=None,
+        circular=False,
+    ):
         """Compute of ess on array-like inputs.
 
         See docstring of :func:`arviz_stats.ess` for full description of computation
@@ -222,6 +232,7 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         prob : float or (float, float), default None
             When using the array interface, `prob` is a required argument for
             the "tail", "quantile" (as float) and "local" (as tuple) methods.
+        circular : bool, default False
         """
         method = method.lower()
         # fmt: off
@@ -235,13 +246,15 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         ary, chain_axis, draw_axis = process_chain_none(ary, chain_axis, draw_axis)
         ary, _ = process_ary_axes(ary, [chain_axis, draw_axis])
         ess_func = getattr(self, f"_ess_{method}")
+        if circular:
+            ess_func = partial(self._circular, func=ess_func)
         func_kwargs = {"relative": relative}
         if prob is not None:
             func_kwargs["prob"] = prob
         ess_array = make_ufunc(ess_func, n_output=1, n_input=1, n_dims=2, ravel=False)
         return ess_array(ary, **func_kwargs)
 
-    def rhat(self, ary, chain_axis=-2, draw_axis=-1, method="rank"):
+    def rhat(self, ary, chain_axis=-2, draw_axis=-1, method="rank", circular=False):
         """Compute of rhat on array-like inputs.
 
         See docstring of :func:`arviz_stats.rhat` for full description of computation
@@ -253,6 +266,7 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         chain_axis : int, default -2
         draw_axis : int, default -1
         method : str, default "rank"
+        circular : bool, default False
         """
         method = method.lower()
         valid_methods = {"rank", "folded", "z_scale", "split", "identity"}
@@ -261,6 +275,8 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         ary, chain_axis, draw_axis = process_chain_none(ary, chain_axis, draw_axis)
         ary, _ = process_ary_axes(ary, [chain_axis, draw_axis])
         rhat_func = getattr(self, f"_rhat_{method}")
+        if circular:
+            rhat_func = partial(self._circular, func=rhat_func)
         rhat_array = make_ufunc(rhat_func, n_output=1, n_input=1, n_dims=2, ravel=False)
         return rhat_array(ary)
 

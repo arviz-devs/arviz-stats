@@ -75,6 +75,14 @@ class _DiagnosticsBase(_CoreBase):
         ary = self._z_scale(ary)
         return ary
 
+    def _circular_center(self, ary):
+        """Express angles as wrapped deviations from their pooled circular mean."""
+        return self._circular_standardize(ary - self.circular_mean(ary))
+
+    def _circular(self, ary, func, **kwargs):
+        """Apply a diagnostic to angles on their deviations from the circular mean."""
+        return func(self._circular_center(ary), **kwargs)
+
     def _rhat(self, ary):  # pylint: disable=no-self-use
         """Compute the rhat for a 2d array."""
         ary = np.asarray(ary, dtype=float)
@@ -265,6 +273,8 @@ class _DiagnosticsBase(_CoreBase):
         ary = np.asarray(ary)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 1}):
             return np.nan
+        if circular:
+            ary = self._circular_center(ary)
         ess = self._ess_mean(ary)
         if circular:
             sd = stats.circstd(ary, high=np.pi, low=-np.pi, normalize=True)
@@ -297,13 +307,12 @@ class _DiagnosticsBase(_CoreBase):
             ary = ary.astype(int)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 1}):
             return np.nan
+        if circular:
+            ary = self._circular_center(ary)
         ess = self._ess_quantile(ary, prob)
         probability = [0.1586553, 0.8413447]
         with np.errstate(invalid="ignore"):
             ppf = stats.beta.ppf(probability, ess * prob + 1, ess * (1 - prob) + 1)
-        if circular:
-            mean = np.angle(np.mean(np.exp(1j * ary)))
-            ary = np.angle(np.exp(1j * (ary - mean)))
         sorted_ary = np.sort(ary.ravel())
         size = sorted_ary.size
         ppf_size = ppf * size - 1
