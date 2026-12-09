@@ -77,14 +77,11 @@ def lfo_cv(
         Pareto k threshold for triggering refit. If k > k_threshold, refit the model.
         Recommended values: 0.6 (conservative) or 0.7 (default).
     model : Model, optional
-        A model object. Currently supported models are PyMC and Bambi. If provided and
-        ``wrapper`` is not, it will be used to auto-build ``wrapper``, so it does not have to
-        be written manually. Each refit keeps the pointwise log likelihood terms of the
-        observations before the forecast origin and drops the remaining ones, so the model
-        must have one log likelihood term per time point. PyMC time series distributions
-        passed ``observed``, such as ``pymc.AR``, sum the log likelihood over time and are
-        not supported as the likelihood. They can still be used for latent variables. If
-        both are provided, ``wrapper`` takes precedence.
+        A model object. Currently supported models are PyMC and Bambi. Used to
+        auto-build ``wrapper`` when ``wrapper`` is not provided (``wrapper`` takes
+        precedence if both are given). Requires one log likelihood term per time
+        point, so observed PyMC time series distributions such as ``pymc.AR`` are
+        not supported (they can still be used as latent variables).
     sample_kwargs : dict, optional
         Keyword arguments passed to ``pymc.sample`` at every refit. Only used when ``wrapper``
         is auto-built from ``model``.
