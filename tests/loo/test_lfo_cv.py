@@ -1,6 +1,8 @@
 """Tests for LFO-CV (leave-future-out cross-validation)."""
 
 # pylint: disable=redefined-outer-name
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -324,3 +326,249 @@ def test_lfo_cv_invalid_parameters(constant_lfo_wrapper, lfo_constant_data):
             min_observations=0,
             forecast_horizon=2,
         )
+
+
+def test_lfo_cv_requires_wrapper_or_model(lfo_constant_data):
+    with pytest.raises(ValueError, match="Either `wrapper` or `model` must be provided"):
+        lfo_cv(
+            lfo_constant_data,
+            min_observations=5,
+            forecast_horizon=2,
+        )
+
+
+def test_lfo_cv_wrapper_takes_precedence_over_model(constant_lfo_wrapper, lfo_constant_data):
+    expected = lfo_cv(
+        lfo_constant_data,
+        wrapper=constant_lfo_wrapper,
+        min_observations=5,
+        forecast_horizon=2,
+        method="exact",
+    )
+    result = lfo_cv(
+        lfo_constant_data,
+        wrapper=constant_lfo_wrapper,
+        min_observations=5,
+        forecast_horizon=2,
+        method="exact",
+        model=object(),
+    )
+
+    np.testing.assert_allclose(result.elpd, expected.elpd)
+
+
+def test_lfo_cv_pymc_model_matches_analytic():
+    pm = importorskip("pymc")
+    sp = importorskip("scipy")
+
+    y = np.array([0.1, -0.4, 0.3, 0.2, -0.1, 0.5, 0.0, 2.1, 2.6, 1.9])
+    n_time = len(y)
+    rng = np.random.default_rng(0)
+    post_var = 1 / (1 / 100 + n_time)
+    mu = rng.normal(post_var * y.sum(), np.sqrt(post_var), (2, 500))
+    data = azb.from_dict(
+        {
+            "posterior": {"mu": mu},
+            "log_likelihood": {"y": sp.stats.norm.logpdf(y, mu[..., None], 1.0)},
+            "observed_data": {"y": y},
+        },
+        dims={"y": ["time"]},
+        coords={"time": np.arange(n_time)},
+    )
+    with pm.Model(coords={"time": np.arange(n_time)}) as model:
+        mu_rv = pm.Normal("mu", 0, 10)
+        pm.Normal("y", mu_rv, 1.0, observed=y, dims="time")
+
+    result = lfo_cv(
+        data,
+        min_observations=7,
+        forecast_horizon=1,
+        method="exact",
+        model=model,
+        sample_kwargs={
+            "draws": 2000,
+            "tune": 500,
+            "chains": 2,
+            "cores": 1,
+            "random_seed": 0,
+            "progressbar": False,
+        },
+    )
+
+    cutoffs = np.arange(7, n_time)
+    prefix_var = 1 / (1 / 100 + cutoffs)
+    prefix_mean = prefix_var * np.cumsum(y)[cutoffs - 1]
+    expected = sp.stats.norm.logpdf(y[cutoffs], prefix_mean, np.sqrt(1 + prefix_var)).sum()
+    np.testing.assert_allclose(result.elpd, expected, atol=0.1)
+
+
+def test_lfo_cv_bambi_model_uses_backend():
+    pm = importorskip("pymc")
+
+    y = np.array([0.1, -0.4, 0.3, 0.2, -0.1, 0.5, 0.0, 2.1])
+    n_time = len(y)
+    rng = np.random.default_rng(0)
+    data = azb.from_dict(
+        {
+            "posterior": {"mu": rng.normal(0.3, 0.3, (2, 100))},
+            "log_likelihood": {"y": rng.normal(-1.4, 0.1, (2, 100, n_time))},
+            "observed_data": {"y": y},
+        },
+        dims={"y": ["time"]},
+        coords={"time": np.arange(n_time)},
+    )
+    with pm.Model(coords={"time": np.arange(n_time)}) as model:
+        mu_rv = pm.Normal("mu", 0, 10)
+        pm.Normal("y", mu_rv, 1.0, observed=y, dims="time")
+    bambi_model = SimpleNamespace(backend=SimpleNamespace(model=model))
+    sample_kwargs = {
+        "draws": 200,
+        "tune": 200,
+        "chains": 2,
+        "cores": 1,
+        "random_seed": 0,
+        "progressbar": False,
+    }
+
+    result = lfo_cv(
+        data,
+        min_observations=7,
+        forecast_horizon=1,
+        method="exact",
+        model=bambi_model,
+        sample_kwargs=sample_kwargs,
+    )
+    expected = lfo_cv(
+        data,
+        min_observations=7,
+        forecast_horizon=1,
+        method="exact",
+        model=model,
+        sample_kwargs=sample_kwargs,
+    )
+
+    np.testing.assert_allclose(result.elpd, expected.elpd)
+
+
+def test_lfo_cv_pymc_approx_matches_analytic():
+    pm = importorskip("pymc")
+    sp = importorskip("scipy")
+
+    y = np.array([2, 3, 2, 3, 2, 3, 5, 5, 6, 5])
+    a0, b0 = 2.0, 1.0
+    n_time = len(y)
+    years = np.arange(2000, 2000 + n_time)
+    min_obs, horizon = 6, 2
+    rng = np.random.default_rng(0)
+    rate_draws = rng.gamma(a0 + y.sum(), 1.0 / (b0 + n_time), size=(2, 200))
+    data = azb.from_dict(
+        {
+            "posterior": {"rate": rate_draws},
+            "log_likelihood": {"y": sp.stats.poisson.logpmf(y, rate_draws[..., None])},
+            "observed_data": {"y": y},
+        },
+        dims={"y": ["year"]},
+        coords={"year": years},
+    )
+    with pm.Model() as model:
+        rate = pm.Gamma("rate", alpha=a0, beta=b0)
+        pm.Poisson("y", mu=rate, observed=y)
+
+    result = lfo_cv(
+        data,
+        min_observations=min_obs,
+        forecast_horizon=horizon,
+        time_dim="year",
+        method="approx",
+        pointwise=True,
+        model=model,
+        sample_kwargs={
+            "draws": 4000,
+            "tune": 500,
+            "chains": 2,
+            "cores": 1,
+            "random_seed": 0,
+            "progressbar": False,
+        },
+    )
+
+    cutoffs = np.arange(min_obs, n_time - horizon + 1)
+    expected_elpd_i = np.array(
+        [
+            sp.special.gammaln(a0 + y[:c].sum() + y[c : c + horizon].sum())
+            - sp.special.gammaln(a0 + y[:c].sum())
+            + (a0 + y[:c].sum()) * np.log(b0 + c)
+            - (a0 + y[:c].sum() + y[c : c + horizon].sum()) * np.log(b0 + c + horizon)
+            - sp.special.gammaln(y[c : c + horizon] + 1).sum()
+            for c in cutoffs
+        ]
+    )
+
+    np.testing.assert_array_equal(result.elpd_i.coords["year"].values, years[cutoffs])
+    assert np.isnan(result.pareto_k.values[0])
+    assert np.all(np.isfinite(result.pareto_k.values[1:]))
+    np.testing.assert_allclose(result.elpd_i.values, expected_elpd_i, atol=0.05)
+    np.testing.assert_allclose(result.elpd, expected_elpd_i.sum(), atol=0.1)
+
+
+def test_lfo_cv_pymc_potential_name_collision():
+    pm = importorskip("pymc")
+
+    y = np.array([0.1, -0.4, 0.3, 0.2, -0.1, 0.5, 0.0, 2.1])
+    n_time = len(y)
+    rng = np.random.default_rng(0)
+    data = azb.from_dict(
+        {
+            "posterior": {"mu": rng.normal(0.3, 0.3, (2, 50))},
+            "log_likelihood": {"y": rng.normal(-1.4, 0.1, (2, 50, n_time))},
+            "observed_data": {"y": y},
+        },
+        dims={"y": ["time"]},
+        coords={"time": np.arange(n_time)},
+    )
+    with pm.Model(coords={"time": np.arange(n_time)}) as model:
+        pm.Data("y_train", np.zeros(n_time))
+        mu_rv = pm.Normal("mu", 0, 10)
+        pm.Normal("y", mu_rv, 1.0, observed=y, dims="time")
+
+    result = lfo_cv(
+        data,
+        min_observations=7,
+        forecast_horizon=1,
+        method="exact",
+        model=model,
+        sample_kwargs={
+            "draws": 50,
+            "tune": 50,
+            "chains": 2,
+            "cores": 1,
+            "random_seed": 0,
+            "progressbar": False,
+        },
+    )
+
+    assert np.isfinite(result.elpd)
+
+
+def test_lfo_cv_pymc_rejects_non_1d_logp():
+    pm = importorskip("pymc")
+
+    y = np.array([0.1, -0.4, 0.3, 0.2, -0.1, 0.5, 0.0, 0.2])
+    n_time = len(y)
+    rng = np.random.default_rng(0)
+    data = azb.from_dict(
+        {
+            "posterior": {"rho": rng.uniform(-0.5, 0.5, (2, 20))},
+            "log_likelihood": {"y": rng.normal(-1.0, 0.1, (2, 20, n_time))},
+            "observed_data": {"y": y},
+        },
+        dims={"y": ["time"]},
+        coords={"time": np.arange(n_time)},
+    )
+    with pm.Model(coords={"time": np.arange(n_time)}) as ar_model:
+        rho = pm.Uniform("rho", -0.9, 0.9)
+        sigma = pm.HalfNormal("sigma", 1.0)
+        pm.AR("y", rho=rho, sigma=sigma, init_dist=pm.Normal.dist(0, 1), observed=y, dims="time")
+
+    with pytest.raises(ValueError, match="1D pointwise log likelihood"):
+        lfo_cv(data, min_observations=5, forecast_horizon=1, model=ar_model)

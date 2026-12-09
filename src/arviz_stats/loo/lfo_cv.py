@@ -8,6 +8,7 @@ from arviz_stats.loo.lfo_cv_helper import (
     _prepare_lfo_inputs,
     _validate_lfo_method,
     _warn_lfo_refits,
+    lfo_from_pymc,
 )
 from arviz_stats.utils import ELPDDataLFO
 
@@ -16,14 +17,16 @@ __all__ = ["lfo_cv"]
 
 def lfo_cv(
     data,
-    wrapper,
-    min_observations,
-    forecast_horizon,
+    wrapper=None,
+    min_observations=None,
+    forecast_horizon=None,
     time_dim="time",
     pointwise=None,
     var_name=None,
     method="approx",
     k_threshold=0.7,
+    model=None,
+    sample_kwargs=None,
 ):
     """Compute leave-future-out cross-validation (LFO-CV) for time series models.
 
@@ -43,10 +46,11 @@ def lfo_cv(
     data : DataTree or InferenceData
         Input data containing the posterior and log_likelihood groups from the
         full model fit. Must have a time dimension. Will be converted to DataTree.
-    wrapper : SamplingWrapper
+    wrapper : SamplingWrapper, optional
         An instance of :class:`~arviz_stats.SamplingWrapper` (or subclass) handling
-        model refitting. Must implement ``sel_observations``, ``sample``,
-        ``get_inference_data``, and ``log_likelihood__i``. Following the same pattern as
+        model refitting. Can be omitted if ``model`` is provided. Must implement
+        ``sel_observations``, ``sample``, ``get_inference_data``, and
+        ``log_likelihood__i``. Following the same pattern as
         :func:`loo_kfold`, ``sel_observations`` receives an array of integer indices to
         exclude from training and returns ``(modified_observed_data, excluded_observed_data)``.
         The forecast window is selected from ``excluded_observed_data`` internally. Each refit
@@ -72,6 +76,15 @@ def lfo_cv(
     k_threshold : float, default=0.7
         Pareto k threshold for triggering refit. If k > k_threshold, refit the model.
         Recommended values: 0.6 (conservative) or 0.7 (default).
+    model : Model, optional
+        A model object. Currently supported models are PyMC and Bambi. Used to
+        auto-build ``wrapper`` when ``wrapper`` is not provided (``wrapper`` takes
+        precedence if both are given). Requires one log likelihood term per time
+        point, so observed PyMC time series distributions such as ``pymc.AR`` are
+        not supported (they can still be used as latent variables).
+    sample_kwargs : dict, optional
+        Keyword arguments passed to ``pymc.sample`` at every refit. Only used when ``wrapper``
+        is auto-built from ``model``.
 
     Returns
     -------
@@ -149,6 +162,17 @@ def lfo_cv(
     pointwise = rcParams["stats.ic_pointwise"] if pointwise is None else pointwise
 
     method = _validate_lfo_method(method)
+
+    if wrapper is None:
+        if model is None:
+            raise ValueError("Either `wrapper` or `model` must be provided.")
+        backend = getattr(model, "backend", None)
+        if backend is not None:
+            model = backend.model
+
+        wrapper = lfo_from_pymc(
+            data, model=model, var_name=var_name, time_dim=time_dim, sample_kwargs=sample_kwargs
+        )
 
     lfo_inputs = _prepare_lfo_inputs(
         data, var_name, wrapper, min_observations, forecast_horizon, time_dim

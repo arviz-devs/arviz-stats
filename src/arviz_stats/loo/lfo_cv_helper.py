@@ -9,10 +9,12 @@ from arviz_base import convert_to_datatree
 from xarray_einstats.stats import logsumexp
 
 from arviz_stats.loo.loo_helper import _get_r_eff
+from arviz_stats.loo.pymc_helper import _get_observed_rv
 from arviz_stats.loo.wrapper import SamplingWrapper
 from arviz_stats.utils import get_log_likelihood
 
 __all__ = [
+    "lfo_from_pymc",
     "_prepare_lfo_inputs",
     "_compute_lfo",
     "_forecast_origins",
@@ -61,6 +63,103 @@ LFOOrigin = namedtuple(
         "refit",
     ],
 )
+
+
+def lfo_from_pymc(idata, *, model=None, var_name=None, time_dim="time", sample_kwargs=None):
+    """Build a sampling wrapper for :func:`arviz_stats.lfo_cv` from a PyMC model.
+
+    :func:`arviz_stats.lfo_cv` accepts a ``wrapper`` that refits the model on the observations
+    before each forecast origin and computes the log likelihood of the observations from the
+    origin onward. This helper builds that wrapper directly from the PyMC model, so it does
+    not have to be written manually. Bambi models are supported through the ``model``
+    argument of :func:`arviz_stats.lfo_cv`, which passes the underlying PyMC model to this
+    helper automatically.
+
+    Each refit keeps the pointwise log likelihood terms of the observations before the
+    forecast origin and drops the terms of the remaining ones. The priors, the predictors and
+    the size of every variable stay the same as in the original model, so latent variables
+    indexed by time are sampled at the future time points too. The model must therefore have
+    one log likelihood term per time point, each conditional on the observations before it.
+
+    Parameters
+    ----------
+    idata : DataTree
+        InferenceData from the full model fit. If it contains an ``observed_data`` group,
+        ``var_name`` is validated against it.
+    model : Model
+        The PyMC model that produced the ``idata``.
+    var_name : str, optional
+        Name of the observed variable whose log likelihood is used for LFO-CV. Can be
+        omitted if the model has exactly one observed random variable.
+    time_dim : str, default="time"
+        Name given to the time dimension of the log likelihood returned by the wrapper.
+    sample_kwargs : dict, optional
+        Keyword arguments passed to ``pymc.sample`` at every refit.
+
+    Returns
+    -------
+    wrapper : SamplingWrapper
+        Wrapper implementing ``sel_observations``, ``sample``, ``get_inference_data`` and
+        ``log_likelihood__i``.
+
+    See Also
+    --------
+    lfo_cv : Leave-future-out cross-validation.
+    """
+    import pymc as pm
+    import pytensor.tensor as pt
+    from pymc.model import modelcontext
+    from pymc.model.fgraph import clone_model
+
+    try:
+        model = modelcontext(model)
+    except TypeError as err:
+        raise ValueError("A PyMC model is required to build the sampling wrapper.") from err
+
+    observed_rv, var_name = _get_observed_rv(model, idata, var_name)
+    log_lik_ndim = model.logp(vars=[observed_rv], sum=False)[0].ndim
+    if log_lik_ndim != 1:
+        raise ValueError(
+            "Building an LFO-CV wrapper requires a 1D pointwise log likelihood "
+            f"(one term per time point) for `{var_name}`, got {log_lik_ndim}D. "
+            "Pass a custom `SamplingWrapper` via `wrapper` instead."
+        )
+
+    class PyMCWrapper(SamplingWrapper):  # pylint: disable=abstract-method
+        def sel_observations(self, idx):
+            return idx, idx
+
+        def sample(self, modified_observed_data):
+            refit_model = clone_model(model)
+            with refit_model:
+                observed_rv = refit_model[var_name]
+                observed = refit_model.rvs_to_values[observed_rv]
+                log_lik = refit_model.logp(vars=[observed_rv], sum=False)[0]
+                train_log_lik = pt.set_subtensor(log_lik[modified_observed_data], 0)
+                pm.Potential(f"__{var_name}_lfo_train__", train_log_lik.sum())
+            refit_model = pm.do(refit_model, {var_name: observed})
+            with refit_model:
+                fit = pm.sample(**self.sample_kwargs)
+            return fit
+
+        def get_inference_data(self, fitted_model):
+            return fitted_model
+
+        def log_likelihood__i(self, excluded_obs, idata__i):
+            log_lik = pm.compute_log_likelihood(
+                idata__i,
+                var_names=[var_name],
+                extend_inferencedata=False,
+                model=model,
+                progressbar=False,
+            )
+            log_lik = log_lik[var_name]
+            obs_dim = log_lik.dims[-1]
+            log_lik = log_lik.isel({obs_dim: excluded_obs}).rename({obs_dim: time_dim})
+            return log_lik
+
+    wrapper = PyMCWrapper(model=model, idata_orig=idata, sample_kwargs=sample_kwargs)
+    return wrapper
 
 
 def _prepare_lfo_inputs(data, var_name, wrapper, min_observations, forecast_horizon, time_dim):
