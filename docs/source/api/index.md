@@ -31,6 +31,7 @@ you should jump to {ref}`array_stats_api` and read forward.
    arviz_stats.diagnose
    arviz_stats.ess
    arviz_stats.loo_pit
+   arviz_stats.loo_resample
    arviz_stats.mcse
    arviz_stats.psense
    arviz_stats.psense_summary
