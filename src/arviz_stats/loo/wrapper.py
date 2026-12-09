@@ -1,6 +1,8 @@
 # pylint: disable=too-many-instance-attributes,too-many-arguments,too-many-public-methods
 """Base class for sampling wrappers."""
 
+import warnings
+
 from arviz_base import convert_to_datatree
 from xarray import apply_ufunc
 
@@ -21,16 +23,14 @@ class SamplingWrapper:
     log_lik_fun : callable, optional
         For simple cases where the pointwise log likelihood is a Python function, this
         function will be used to calculate the log likelihood. Otherwise,
-        ``point_log_likelihood`` method must be implemented. It's callback must be
+        ``log_likelihood__i`` method must be implemented. Its callback must be
         ``log_lik_fun(*args, **log_lik_kwargs)`` and will be called using
-        :func:`wrap_xarray_ufunc` or :func:`xarray:xarray.apply_ufunc` depending
-        on the value of `is_ufunc`.
+        :func:`xarray:xarray.apply_ufunc`.
 
         For more details on ``args`` or ``log_lik_kwargs`` see the notes and
         parameters ``posterior_vars`` and ``log_lik_kwargs``.
-    is_ufunc : bool, default True
-        If True, call ``log_lik_fun`` using :func:`xarray:xarray.apply_ufunc` otherwise
-        use :func:`wrap_xarray_ufunc`.
+    is_ufunc : bool, optional
+        Deprecated. Unused parameter retained for backwards compatibility.
     posterior_vars : list of str, optional
         List of variable names to unpack as ``args`` for ``log_lik_fun``. Each string in
         the list will be used to retrieve a DataArray from the Dataset in the posterior
@@ -43,7 +43,7 @@ class SamplingWrapper:
     log_lik_kwargs : dict, optional
         Keyword arguments passed to ``log_lik_fun``.
     apply_ufunc_kwargs : dict, optional
-        Passed to :func:`xarray:xarray.apply_ufunc` or :func:`wrap_xarray_ufunc`.
+        Passed to :func:`xarray:xarray.apply_ufunc`.
     """
 
     def __init__(
@@ -51,7 +51,7 @@ class SamplingWrapper:
         model,
         idata_orig=None,
         log_lik_fun=None,
-        is_ufunc=True,
+        is_ufunc=None,
         posterior_vars=None,
         sample_kwargs=None,
         idata_kwargs=None,
@@ -65,12 +65,22 @@ class SamplingWrapper:
         else:
             self.idata_orig = idata_orig
 
+        if is_ufunc is not None:
+            warnings.warn(
+                "`is_ufunc` is deprecated and has no effect; it will be removed in a future "
+                "release.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+
         if log_lik_fun is None or callable(log_lik_fun):
+            if log_lik_fun is not None and posterior_vars is None:
+                raise ValueError("`posterior_vars` must be provided when `log_lik_fun` is set")
             self.log_lik_fun = log_lik_fun
             self.is_ufunc = is_ufunc
             self.posterior_vars = posterior_vars
         else:
-            raise TypeError("log_like_fun must be a callable object or None")
+            raise TypeError("log_lik_fun must be a callable object or None")
 
         self.sample_kwargs = {} if sample_kwargs is None else sample_kwargs
         self.idata_kwargs = {} if idata_kwargs is None else idata_kwargs
@@ -159,7 +169,7 @@ class SamplingWrapper:
         """
         if self.log_lik_fun is None:
             raise NotImplementedError(
-                "When `log_like_fun` is not set during class initialization "
+                "When `log_lik_fun` is not set during class initialization "
                 "log_likelihood__i method must be overwritten"
             )
         posterior = idata__i.posterior
@@ -259,6 +269,8 @@ class SamplingWrapper:
 
         not_implemented = []
         for method_name in methods:
+            if method_name == "log_likelihood__i" and self.log_lik_fun is not None:
+                continue
             instance_method = getattr(self.__class__, method_name)
             base_class_method = getattr(SamplingWrapper, method_name)
             if instance_method == base_class_method:
