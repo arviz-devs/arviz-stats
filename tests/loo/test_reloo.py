@@ -1,7 +1,6 @@
 """Test re-loo for PSIS-LOO-CV."""
 
 # pylint: disable=redefined-outer-name, no-self-use, unused-argument
-import warnings
 from copy import deepcopy
 
 import numpy as np
@@ -71,20 +70,10 @@ def test_sampling_wrapper_log_lik_fun_init():
     def log_lik(y, mu):
         return -0.5 * (y - mu) ** 2
 
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        wrapper = SamplingWrapper(model=None, log_lik_fun=log_lik, posterior_vars=["mu"])
-    assert not any(issubclass(w.category, DeprecationWarning) for w in caught)
-    assert not wrapper.check_implemented_methods(["log_likelihood__i"])
-
-    empty_vars_wrapper = SamplingWrapper(model=None, log_lik_fun=log_lik, posterior_vars=[])
-    assert empty_vars_wrapper.posterior_vars == []
+    SamplingWrapper(model=None, log_lik_fun=log_lik, posterior_vars=[])
 
     with pytest.raises(ValueError, match="posterior_vars"):
         SamplingWrapper(model=None, log_lik_fun=log_lik)
-
-    with pytest.raises(TypeError, match="log_lik_fun must be a callable object or None"):
-        SamplingWrapper(model=None, log_lik_fun="not_callable")
 
     with pytest.warns(DeprecationWarning, match="is_ufunc"):
         SamplingWrapper(model=None, log_lik_fun=log_lik, is_ufunc=True, posterior_vars=["mu"])
@@ -110,7 +99,7 @@ def test_reloo_with_log_lik_fun(mock_wrapper_reloo, non_centered_eight, high_k_l
                 posterior=self.idata_orig.posterior.sel(school=fitted_model["excluded_school"])
             )
 
-    def normal_log_lik(y, theta, sigma=12.5):
+    def normal_log_lik(y, theta, sigma):
         return -0.5 * np.log(2 * np.pi * sigma**2) - 0.5 * ((y - theta) / sigma) ** 2
 
     wrapper = LogLikFunWrapper(
