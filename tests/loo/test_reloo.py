@@ -75,7 +75,7 @@ def test_sampling_wrapper_log_lik_fun_init():
         warnings.simplefilter("always")
         wrapper = SamplingWrapper(model=None, log_lik_fun=log_lik, posterior_vars=["mu"])
     assert not any(issubclass(w.category, DeprecationWarning) for w in caught)
-    assert wrapper.check_implemented_methods(["log_likelihood__i"]) == []
+    assert not wrapper.check_implemented_methods(["log_likelihood__i"])
 
     empty_vars_wrapper = SamplingWrapper(model=None, log_lik_fun=log_lik, posterior_vars=[])
     assert empty_vars_wrapper.posterior_vars == []
@@ -120,11 +120,8 @@ def test_reloo_with_log_lik_fun(mock_wrapper_reloo, non_centered_eight, high_k_l
         posterior_vars=["theta"],
         log_lik_kwargs={"sigma": 12.5},
     )
-    assert (
-        wrapper.check_implemented_methods(
-            ["sel_observations", "sample", "get_inference_data", "log_likelihood__i"]
-        )
-        == []
+    assert not wrapper.check_implemented_methods(
+        ["sel_observations", "sample", "get_inference_data", "log_likelihood__i"]
     )
 
     expected = reloo(mock_wrapper_reloo, loo_orig=high_k_loo_data, k_threshold=0.7)
