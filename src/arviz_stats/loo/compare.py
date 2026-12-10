@@ -340,7 +340,7 @@ def compare(
 
                 d_ic = diff_result["elpd_diff"]
                 d_std_err = diff_result["se_diff"]
-                subsampling_d_std_err = diff_result.get("subsampling_dse")
+                subsampling_d_std_err = diff_result["subsampling_dse"]
 
                 if diff_result.get("subsample_mismatch"):
                     mismatched_pairs.append((ref_name, val))
@@ -455,11 +455,11 @@ def _compute_elpd_diff_subsampled(elpd_a, elpd_b):
 
         elpd_diff = np.nansum(valid)
         se_diff = np.sqrt(valid.size * np.nanvar(valid, ddof=1))
-        result = {"elpd_diff": elpd_diff, "se_diff": se_diff}
-        combined = _subsampling_dse(elpd_a, elpd_b)
-        if combined:
-            result["subsampling_dse"] = combined
-        return result
+        return {
+            "elpd_diff": elpd_diff,
+            "se_diff": se_diff,
+            "subsampling_dse": _subsampling_dse(elpd_a, elpd_b),
+        }
 
     indices_a = (
         np.unique(np.asarray(subsample_a, dtype=int))
@@ -567,11 +567,11 @@ def _compute_naive_diff(elpd_a, elpd_b):
     elpd_diff = elpd_a.elpd - elpd_b.elpd
     se_diff = np.sqrt(elpd_a.se**2 + elpd_b.se**2)
 
-    result = {"elpd_diff": elpd_diff, "se_diff": se_diff}
-    combined = _subsampling_dse(elpd_a, elpd_b)
-    if combined:
-        result["subsampling_dse"] = combined
-    return result
+    return {
+        "elpd_diff": elpd_diff,
+        "se_diff": se_diff,
+        "subsampling_dse": _subsampling_dse(elpd_a, elpd_b),
+    }
 
 
 def _ic_matrix(ics):

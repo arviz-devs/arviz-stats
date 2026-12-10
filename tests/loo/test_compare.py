@@ -346,6 +346,32 @@ def test_compare_subsampled_with_full_loo(centered_eight_with_sigma):
 
 
 @pytest.mark.filterwarnings("ignore::UserWarning")
+def test_compare_subsampled_with_multiple_full_loo(centered_eight, non_centered_eight):
+    loo_centered = loo(centered_eight, pointwise=True)
+    loo_non_centered = loo(non_centered_eight, pointwise=True)
+    loo_sub = loo_subsample(
+        centered_eight,
+        observations=np.array([4, 5, 6, 7]),
+        pointwise=True,
+    )
+
+    result = compare(
+        {
+            "centered": loo_centered,
+            "non_centered": loo_non_centered,
+            "centered_sub": loo_sub,
+        },
+        method="pseudo-BMA",
+        round_to="none",
+    )
+
+    assert result.index[0] in ("centered", "non_centered")
+    assert result.loc["non_centered", "subsampling_dse"] == 0.0
+    assert result.loc["centered", "subsampling_dse"] == 0.0
+    assert result.loc["centered_sub", "subsampling_dse"] > 0.0
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
 @pytest.mark.parametrize("method", ["stacking", "BB-pseudo-BMA"])
 def test_compare_subsampled_needs_pseudo_bma(centered_eight_with_sigma, method):
     loo_sub = loo_subsample(
