@@ -84,6 +84,27 @@ def test_loo_influential_quantile(centered_eight):
     assert np.all(shift.values >= 0)
 
 
+@pytest.mark.parametrize("scalar_prob", [0.5, np.float64(0.5)])
+def test_loo_influential_quantile_scalar_probs(centered_eight, scalar_prob):
+    shift_scalar, khat_scalar = loo_influence(centered_eight, kind="quantile", probs=scalar_prob)
+    shift_list, khat_list = loo_influence(centered_eight, kind="quantile", probs=[0.5])
+
+    xr.testing.assert_identical(shift_scalar, shift_list)
+    xr.testing.assert_identical(khat_scalar, khat_list)
+
+
+def test_loo_influential_quantile_scalar_probs_dataset(centered_eight):
+    shift_scalar, khat_scalar = loo_influence(
+        centered_eight, group="posterior", kind="quantile", probs=0.5
+    )
+    shift_list, khat_list = loo_influence(
+        centered_eight, group="posterior", kind="quantile", probs=[0.5]
+    )
+
+    xr.testing.assert_identical(shift_scalar, shift_list)
+    xr.testing.assert_identical(khat_scalar, khat_list)
+
+
 def test_loo_influential_octiles(centered_eight):
     shift, _ = loo_influence(centered_eight, kind="octiles")
 
