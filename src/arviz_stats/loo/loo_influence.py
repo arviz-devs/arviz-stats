@@ -121,6 +121,7 @@ def loo_influence(
             pareto_k=pareto_k,
         )
         group_data = extract(data, var_names=var_names, group=group, combined=False)
+        probs = np.atleast_1d(probs)
         shift = np.abs(loo_expec - group_data.quantile(probs, dim=sample_dims)).mean("quantile")
     else:
         loo_expec, khat = loo_expectations(
