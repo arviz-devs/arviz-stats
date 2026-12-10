@@ -631,6 +631,32 @@ def test_loo_mixture_p_loo():
     assert np.all(p_loo_i.values >= 0)
 
 
+def test_loo_mixture_log_weights(centered_eight):
+    with pytest.warns(UserWarning, match="mixture=True assumes"):
+        mix = loo(centered_eight, mixture=True, pointwise=True)
+
+    log_norm = sp.special.logsumexp(mix.log_weights.values, axis=(0, 1))
+    assert_allclose(log_norm, 0.0, atol=1e-12)
+
+    reused = loo(
+        centered_eight,
+        pointwise=True,
+        log_weights=mix.log_weights,
+        pareto_k=mix.pareto_k,
+    )
+    assert_allclose(reused.elpd_i.values, mix.elpd_i.values)
+    assert_allclose(reused.elpd, mix.elpd)
+    assert_allclose(reused.se, mix.se)
+
+    reused_i = loo_i(
+        0,
+        centered_eight,
+        log_weights=mix.log_weights,
+        pareto_k=mix.pareto_k,
+    )
+    assert_allclose(reused_i.elpd, mix.elpd_i.isel(school=0).item())
+
+
 def test_loo_jax_arrays(centered_eight):
     """loo() must not raise when log_likelihood contains JAX arrays (immutability regression)."""
     jnp = importorskip("jax.numpy")

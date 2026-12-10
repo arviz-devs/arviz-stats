@@ -734,9 +734,10 @@ class _DiagnosticsBase(_CoreBase):
 
         l_common = logsumexp(-ary, axis=obs_axes, keepdims=True)
         mix_log_weights = -ary - l_common
+        log_weights_norm = logsumexp(mix_log_weights, axis=sample_axes, keepdims=True)
 
         log_norm = logsumexp(-l_common, axis=sample_axes)
-        elpd_i = log_norm - logsumexp(mix_log_weights, axis=sample_axes)
+        elpd_i = log_norm - np.squeeze(log_weights_norm, axis=sample_axes)
         lppd_i = logsumexp(ary - l_common, axis=sample_axes) - log_norm
 
         if log_jacobian is not None:
@@ -745,6 +746,7 @@ class _DiagnosticsBase(_CoreBase):
             lppd_i = lppd_i + log_jacobian
 
         p_loo_i = lppd_i - elpd_i
+        mix_log_weights = mix_log_weights - log_weights_norm
         return elpd_i, p_loo_i, mix_log_weights
 
     @staticmethod
