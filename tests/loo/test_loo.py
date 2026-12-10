@@ -589,6 +589,48 @@ def test_loo_mixture_dim_order(centered_eight, dim_order):
     assert_allclose(result.elpd_i.values, expected.elpd_i.values)
 
 
+def test_loo_mixture_p_loo():
+    rng = np.random.default_rng(42)
+    y = np.array([-1.2, -0.8, -0.5, -0.2, 0.0, 0.2, 0.4, 0.7, 1.1, 3.0])
+    n = len(y)
+    sigma2 = 1.0
+    tau0_2 = 100.0
+
+    v_post = 1.0 / (1.0 / tau0_2 + n / sigma2)
+    m_post = v_post * (np.sum(y) / sigma2)
+    lppd_true = sp.stats.norm.logpdf(y, loc=m_post, scale=np.sqrt(sigma2 + v_post))
+
+    v_loo = 1.0 / (1.0 / tau0_2 + (n - 1) / sigma2)
+    m_loo = v_loo * ((np.sum(y) - y) / sigma2)
+    elpd_true = sp.stats.norm.logpdf(y, loc=m_loo, scale=np.sqrt(sigma2 + v_loo))
+    p_loo_true = lppd_true - elpd_true
+
+    log_pi = -elpd_true
+    pi = np.exp(log_pi - np.max(log_pi))
+    pi /= pi.sum()
+
+    n_chains, n_draws = 4, 5000
+    comp = rng.choice(n, size=n_chains * n_draws, p=pi)
+    mu_mix = rng.normal(loc=m_loo[comp], scale=np.sqrt(v_loo))
+    log_lik = sp.stats.norm.logpdf(y[None, :], loc=mu_mix[:, None], scale=np.sqrt(sigma2))
+    data = azb.from_dict(
+        {
+            "posterior": {"mu": mu_mix.reshape(n_chains, n_draws)},
+            "log_likelihood": {"y": log_lik.reshape(n_chains, n_draws, n)},
+        }
+    )
+
+    with pytest.warns(UserWarning, match="mixture=True assumes"):
+        result = loo(data, mixture=True, pointwise=True)
+
+    _, p_loo_i, _ = data.log_likelihood["y"].azstats.loo_mixture()
+
+    assert_allclose(result.elpd, elpd_true.sum(), atol=0.05)
+    assert_allclose(result.p, p_loo_true.sum(), atol=0.05)
+    assert_allclose(p_loo_i.values, p_loo_true, atol=0.02)
+    assert np.all(p_loo_i.values >= 0)
+
+
 def test_loo_jax_arrays(centered_eight):
     """loo() must not raise when log_likelihood contains JAX arrays (immutability regression)."""
     jnp = importorskip("jax.numpy")

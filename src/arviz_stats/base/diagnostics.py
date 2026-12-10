@@ -731,14 +731,13 @@ class _DiagnosticsBase(_CoreBase):
             Mixture log weights
         """
         ary = np.asarray(ary)
-        n_samples = np.prod([ary.shape[ax] for ax in sample_axes])
 
         l_common = logsumexp(-ary, axis=obs_axes, keepdims=True)
         mix_log_weights = -ary - l_common
 
         log_norm = logsumexp(-l_common, axis=sample_axes)
         elpd_i = log_norm - logsumexp(mix_log_weights, axis=sample_axes)
-        lppd_i = logsumexp(ary, axis=sample_axes, b=1 / n_samples)
+        lppd_i = logsumexp(ary - l_common, axis=sample_axes) - log_norm
 
         if log_jacobian is not None:
             log_jacobian = np.asarray(log_jacobian)
