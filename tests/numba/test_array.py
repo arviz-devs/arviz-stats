@@ -134,6 +134,18 @@ class TestNumbaArray:
         result = array_stats.quantile(ary, 0.5, axis=-1, method="midpoint")
         assert result.shape == (4,)
 
+    @pytest.mark.parametrize("kwargs", [{"method": "nearest"}, {"skipna": True}])
+    def test_quantile_fallback_matches_base(self, rng, kwargs):
+        """Fallbacks to numpy must keep ``axis`` and honour ``skipna``."""
+        from arviz_stats.base.array import BaseArray
+
+        ary = rng.normal(size=(4, 100, 3))
+        ary[0, :5, 0] = np.nan
+        q = [0.05, 0.5, 0.95]
+        result = NumbaArray().quantile(ary, q, axis=(0, 1), **kwargs)
+        expected = BaseArray().quantile(ary, q, axis=(0, 1), **kwargs)
+        assert_allclose(result, expected)
+
     def test_histogram_basic(self, rng):
         array_stats = NumbaArray()
         ary = rng.normal(size=100)
@@ -228,6 +240,39 @@ class TestNumbaArray:
             ary, axis=-1, circular=False, grid_len=256
         )
         assert not np.allclose(pdf, linear_pdf)
+
+    @pytest.mark.parametrize(
+        "circular,kwargs",
+        [
+            (False, {"bw": 0.5}),
+            (False, {"bw": 1}),
+            (True, {"bw": 5.0}),
+            (True, {"bw": 5}),
+            (False, {"bw_fct": 2}),
+            (False, {"cumulative": True}),
+            (False, {"custom_lims": (-4, 4)}),
+            (False, {"bound_correction": False}),
+        ],
+    )
+    def test_kde_kwargs_match_base(self, rng, circular, kwargs):
+        """Keyword arguments must not be dropped by the numba backend."""
+        from arviz_stats.base.array import BaseArray
+
+        if circular:
+            ary = rng.vonmises(0.0, 2.0, size=(4, 100))
+        else:
+            ary = rng.normal(size=(4, 100))
+        result = NumbaArray().kde(ary, axis=-1, circular=circular, grid_len=256, **kwargs)
+        expected = BaseArray().kde(ary, axis=-1, circular=circular, grid_len=256, **kwargs)
+        for res, exp in zip(result, expected):
+            assert_allclose(res, exp)
+
+    @pytest.mark.parametrize("circular", [False, True])
+    def test_kde_bool_bw_raises(self, rng, circular):
+        """A boolean ``bw`` must raise like in the base backend, not be cast to 1.0."""
+        ary = rng.normal(size=(4, 100))
+        with pytest.raises(ValueError, match="bool"):
+            NumbaArray().kde(ary, axis=-1, circular=circular, bw=True)
 
     def test_kde_ufunc_caching(self):
         array_stats = NumbaArray()
