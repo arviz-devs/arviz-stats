@@ -1,3 +1,4 @@
+# pylint: disable=too-many-lines
 """Class with dataarray functions.
 
 "dataarray" functions take :class:`xarray.DataArray` as inputs.
@@ -998,6 +999,54 @@ class BaseDataArray:
             },
         )
         return pit_values, pareto_k
+
+    def loo_resample(
+        self,
+        da,
+        log_weights,
+        sample_dims=None,
+        random_state=None,
+    ):
+        """Resample posterior predictive draws using PSIS-LOO importance weights.
+
+        Parameters
+        ----------
+        da : DataArray
+            Posterior or posterior predictive samples.
+        log_weights : DataArray
+            Pre-computed PSIS log weights.
+        sample_dims : str or sequence of str, optional
+            Sample dimensions. Defaults to ``rcParams["data.sample_dims"]``.
+        random_state : int or Generator, optional
+            Random seed or Generator for resampling. If None, uses seed 31247.
+
+        Returns
+        -------
+        resampled : DataArray
+            Resampled draws with dimensions ``(*sample_dims, *obs_dims)``. When
+            ``sample_dims`` has two dimensions, the first dimension has length 1 and the
+            second has length equal to the total number of input samples.
+        """
+        dims, chain_axis, draw_axis = validate_dims_chain_draw_axis(sample_dims)
+        draw_dim = dims[-1]
+        resampled = apply_ufunc(
+            self.array_class.loo_resample,
+            da,
+            log_weights,
+            input_core_dims=[dims, dims],
+            output_core_dims=[[draw_dim]],
+            exclude_dims=set(dims),
+            kwargs={
+                "chain_axis": chain_axis,
+                "draw_axis": draw_axis,
+                "random_state": random_state,
+            },
+        )
+        n_draws = resampled.sizes[draw_dim]
+        if len(dims) == 2:
+            resampled = resampled.expand_dims({dims[0]: np.arange(1)})
+        resampled = resampled.assign_coords({draw_dim: np.arange(n_draws)}).transpose(*dims, ...)
+        return resampled.rename(da.name)
 
     def loo_expectation(
         self,

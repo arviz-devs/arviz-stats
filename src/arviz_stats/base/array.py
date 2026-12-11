@@ -1664,6 +1664,57 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
 
         return self._loo_pit(ary, y_obs, log_weights, rng=rng, pareto_pit=pareto_pit)
 
+    def loo_resample(
+        self,
+        ary,
+        log_weights,
+        chain_axis=-2,
+        draw_axis=-1,
+        random_state=None,
+    ):
+        """Resample posterior predictive draws using PSIS-LOO importance weights.
+
+        Parameters
+        ----------
+        ary : array-like
+            Posterior or posterior predictive samples. Broadcast against `log_weights`
+            after moving sample axes to the end.
+        log_weights : array-like
+            Pre-computed PSIS log weights.
+        chain_axis : int or None, default -2
+            Axis for chains. If None, `ary` and `log_weights` have no chain axis.
+        draw_axis : int, default -1
+            Axis for draws.
+        random_state : int or Generator, optional
+            Random seed or Generator for resampling. If None, uses seed 31247.
+
+        Returns
+        -------
+        resampled : ndarray
+            Resampled draws with shape ``(*obs_shape, n_samples)``, where
+            ``n_samples`` is the total number of input samples across sample axes.
+        """
+        ary = np.asarray(ary)
+        log_weights = np.asarray(log_weights, dtype=float)
+        ary, log_weights, chain_axis, draw_axis = process_chain_none_multi(
+            ary, log_weights, chain_axis=chain_axis, draw_axis=draw_axis
+        )
+        ary, axes = process_ary_axes(ary, [chain_axis, draw_axis])
+        log_weights, _ = process_ary_axes(log_weights, [chain_axis, draw_axis])
+        ary, log_weights = np.broadcast_arrays(ary, log_weights)
+
+        if random_state is None:
+            rng = np.random.default_rng(31247)
+        else:
+            rng = np.random.default_rng(random_state)
+
+        n_sample_dims = len(axes)
+        sample_size = int(np.prod(ary.shape[-n_sample_dims:]))
+        ary = ary.reshape(*ary.shape[:-n_sample_dims], sample_size)
+        log_weights = log_weights.reshape(*log_weights.shape[:-n_sample_dims], sample_size)
+
+        return self._loo_resample(ary, log_weights, rng=rng)
+
     def loo_expectation(
         self,
         ary,

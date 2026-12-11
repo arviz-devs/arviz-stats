@@ -470,3 +470,29 @@ def test_hdi_invalid_kwarg(data_c0d1):
     """Test that passing hdi_prob raises a helpful error message."""
     with pytest.raises(TypeError, match="hdi_prob"):
         array_stats.hdi(data_c0d1, 0.95, hdi_prob=0.95)
+
+
+def test_loo_resample(data_c0d1, data_discrete):
+    lw = np.full_like(data_c0d1, -1000.0)
+    obs = np.arange(data_c0d1.shape[2])
+    lw[0, obs, obs] = 0.0
+
+    resampled = array_stats.loo_resample(data_c0d1, lw, chain_axis=0, draw_axis=1)
+    assert resampled.shape == (3, 800)
+    expected = np.broadcast_to(data_c0d1[0, obs, obs][:, None], (3, 800))
+    np.testing.assert_array_equal(resampled, expected)
+
+    resampled_flat = array_stats.loo_resample(
+        data_c0d1.reshape(-1, 3), lw.reshape(-1, 3), chain_axis=None, draw_axis=0
+    )
+    assert resampled_flat.shape == (3, 800)
+    np.testing.assert_array_equal(resampled_flat, expected)
+
+    resampled_int = array_stats.loo_resample(
+        data_discrete, np.zeros_like(data_discrete, dtype=float), chain_axis=0, draw_axis=1
+    )
+    assert resampled_int.dtype == data_discrete.dtype
+    assert resampled_int.shape == (3, 800)
+
+    resampled_1d = array_stats.loo_resample(data_c0d1[:, :, 0], np.zeros((4, 200)))
+    assert resampled_1d.shape == (800,)
