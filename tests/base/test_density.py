@@ -4,6 +4,7 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
+from scipy.fft import dct
 from scipy.stats import gaussian_kde
 
 from arviz_stats.base.density import _DensityBase
@@ -24,6 +25,12 @@ class TestDCT:
         x = np.array([1.0, 2.0, 3.0, 4.0])
         result = density.dct1d(x)
         assert result.dtype == np.float64
+
+    @pytest.mark.parametrize("size", [6, 7])
+    def test_dct1d_matches_scipy(self, density, rng, size):
+        x = rng.normal(size=size)
+        expected = dct(x, type=2) * np.r_[0.5, np.ones(size - 1)]
+        assert_allclose(density.dct1d(x), expected)
 
     @pytest.mark.parametrize("size", [10, 50, 100, 256])
     def test_dct1d_different_sizes(self, density, rng, size):
