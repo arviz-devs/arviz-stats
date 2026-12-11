@@ -56,12 +56,14 @@ class NumbaArray(BaseArray):
 
         Notes
         -----
-        When `method` is not "linear", this falls back to the pure numpy quantile funcion.
-        Otherwise, numba is used to jit compile the quantile function and ensure it is
-        a ufunc.
+        When `method` is not "linear", `skipna` is True or `weights` are given, this falls
+        back to the pure numpy quantile function. Otherwise, numba is used to jit compile
+        the quantile function and ensure it is a ufunc.
         """
-        if method != "linear" or weights is not None:
-            return super().quantile(ary, quantile, method=method, skipna=skipna, weights=weights)
+        if method != "linear" or skipna or weights is not None:
+            return super().quantile(
+                ary, quantile, axis=axis, method=method, skipna=skipna, weights=weights
+            )
 
         axes = axis
         if axes is not None:
@@ -107,8 +109,8 @@ class NumbaArray(BaseArray):
             # pylint: disable=line-too-long, unused-argument
             @guvectorize(
                 [
-                    "void(float64[:],float64[:],boolean,UnicodeCharSeq(1),boolean,float64[:],float64[:],float64[:])",
                     "void(float64[:],float64[:],boolean,float64,boolean,float64[:],float64[:],float64[:])",
+                    "void(float64[:],float64[:],boolean,UnicodeCharSeq(1),boolean,float64[:],float64[:],float64[:])",
                 ],
                 "(n),(m),(),(),()->(m),(m),()",
                 cache=True,
@@ -164,13 +166,24 @@ class NumbaArray(BaseArray):
         ``histogram`` computation. Numba is only used for ufunc generation.
         The ufunc is cached the first time to avoid unnecessary compilation while
         ensuring the proper method of the initialized class is the one being guvectorized.
+        The ufunc only takes ``bw`` and ``adaptive``, any other keyword argument
+        falls back to the base implementation, as does a ``bw`` that is neither
+        a string nor a number.
         """
+        bw = kwargs.get("bw", "taylor" if circular else "experimental")
+        if (
+            set(kwargs) - {"bw", "adaptive"}
+            or isinstance(bw, bool)
+            or not isinstance(bw, str | int | float | np.integer | np.floating)
+        ):
+            return super().kde(ary, axis=axis, circular=circular, grid_len=grid_len, **kwargs)
         if axis is not None:
             ary = process_ary_axes(ary, axis)
             kwargs["axes"] = [(-1,), (0,), (), (), ()]
         else:
             ary = ary.ravel()
-        bw = kwargs.get("bw", "taylor" if circular else "experimental")
+        if not isinstance(bw, str):
+            bw = float(bw)
         bw = {
             "scott": "t",
             "experimental": "e",
