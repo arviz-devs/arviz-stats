@@ -479,13 +479,14 @@ class AzStatsDsAccessor(_BaseAccessor):
         Returns
         -------
         accessor
-            This method returns the accessor after filtering its underlying xarray object.
-            To get the filtered dataset, use ``.ds``.
+            A new accessor over the filtered dataset. The original dataset
+            and its accessor are left unchanged. To get the filtered dataset,
+            use ``.ds``.
         """
         var_names = _var_names(var_names=var_names, data=self._obj, filter_vars=filter_vars)
-        if var_names is not None:
-            self._obj = self._obj[var_names]
-        return self
+        if var_names is None:
+            return self
+        return self._obj[var_names].azstats
 
     def _apply(self, func, **kwargs):
         """Apply a function to all variables subsetting dims to existing dimensions."""
