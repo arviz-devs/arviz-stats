@@ -382,3 +382,18 @@ def test_thin_stacked_sample_dims(idata):
     stacked = idata.posterior["a"].stack(sample=("chain", "draw"))
     with azb.rc_context(rc={"data.sample_dims": ["sample"]}):
         assert stacked.azstats.thin(factor=2).sizes["sample"] == 200
+
+
+def test_loo_resample_dataset_and_datatree_accessor(idata):
+    lw_ds = xr.zeros_like(idata.posterior.dataset)
+    out_ds = idata.posterior.dataset.azstats.loo_resample(log_weights=lw_ds, random_state=11)
+    assert isinstance(out_ds, xr.Dataset)
+    assert set(out_ds.data_vars) == {"a", "b"}
+    assert out_ds["a"].dims == ("chain", "draw")
+    assert out_ds["a"].shape == (1, 400)
+    assert out_ds["b"].dims == ("chain", "draw", "b_dim_0")
+    assert out_ds["b"].shape == (1, 400, 3)
+
+    out_dt = idata.azstats.loo_resample(group="posterior", log_weights=lw_ds, random_state=11)
+    assert isinstance(out_dt, xr.DataTree)
+    xr.testing.assert_equal(out_dt.to_dataset(), out_ds)
