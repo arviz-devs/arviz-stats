@@ -376,6 +376,25 @@ def test_summary_fmt_wide_and_long_auto_display(datatree):
     assert isinstance(long_diag._display_df().loc["mcse_mean", "mu"], str)
 
 
+def test_summary_long_explicit_rounding_preserves_string_coordinates(centered_eight):
+    result = summary(centered_eight, var_names=["theta"], fmt="long", round_to=2)
+    theta = centered_eight.posterior["theta"]
+    assert_array_equal(result.loc["mean", "school"], theta.school.values)
+    expected = theta.mean(dim=["chain", "draw"]).values.round(2)
+    assert_array_equal(result.loc["mean", "theta"], expected)
+
+
+@pytest.mark.parametrize("round_to", [2, "auto"])
+def test_summary_long_rounding_preserves_float_coordinates(centered_eight, round_to):
+    posterior = centered_eight.posterior.dataset
+    schools = np.arange(posterior.sizes["school"]) + 0.125
+    posterior = posterior.assign_coords(school=schools)
+    result = summary(posterior, var_names=["theta"], fmt="long", round_to=round_to)
+    if round_to == "auto":
+        result = result._display_df()
+    assert_array_equal(result.loc["ess_bulk", "school"], schools)
+
+
 def test_summary_validations(rng):
     array = rng.normal(size=(4, 100, 2))
     with pytest.raises(ValueError, match="ci_kind must be either 'hdi' or 'eti'"):
