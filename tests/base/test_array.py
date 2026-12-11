@@ -18,7 +18,14 @@ xr = importorskip("xarray")
 
 from numpy.testing import assert_allclose, assert_array_equal
 
-from arviz_stats import loo, loo_approximate_posterior, loo_influence, loo_pit, loo_score
+from arviz_stats import (
+    loo,
+    loo_approximate_posterior,
+    loo_influence,
+    loo_pit,
+    loo_resample,
+    loo_score,
+)
 from arviz_stats.loo.loo_helper import _get_r_eff, _prepare_loo_inputs
 from arviz_stats.utils import get_log_likelihood_dataset
 
@@ -1811,3 +1818,61 @@ class TestLogLikNonfactorized:
             array_stats.log_lik_nonfactorized(np.zeros(2), 0)
         with pytest.raises(ValueError, match="Exactly one of `cov`, `prec` and `chol`"):
             array_stats.log_lik_nonfactorized(np.zeros(2), 0, cov=np.eye(2), chol=np.eye(2))
+
+
+class TestLooResample:
+    @pytest.fixture
+    def log_weights(self, centered_eight):
+        log_lik = get_log_likelihood_dataset(centered_eight, var_names="obs")["obs"]
+        reff = _get_r_eff(centered_eight, log_lik.chain.size * log_lik.draw.size)
+        log_weights, _ = log_lik.azstats.psislw(r_eff=reff)
+        return log_weights.transpose("school", "chain", "draw").values
+
+    @pytest.mark.filterwarnings("ignore:Estimated shape parameter:UserWarning")
+    def test_loo_resample_matches_top_level(self, array_stats, centered_eight, log_weights):
+        y_pred = centered_eight.posterior_predictive["obs"].transpose("school", "chain", "draw")
+
+        resampled = array_stats.loo_resample(y_pred.values, log_weights)
+        expected = loo_resample(centered_eight).posterior_predictive["obs"]
+
+        assert resampled.shape == (8, 2000)
+        assert_array_equal(resampled, expected.isel(chain=0).transpose("school", "draw").values)
+
+    def test_loo_resample_seed(self, array_stats, centered_eight, log_weights):
+        y_pred = centered_eight.posterior_predictive["obs"].transpose("school", "chain", "draw")
+
+        res1 = array_stats.loo_resample(y_pred.values, log_weights, random_state=123)
+        res2 = array_stats.loo_resample(
+            y_pred.values, log_weights, random_state=np.random.default_rng(123)
+        )
+        res3 = array_stats.loo_resample(y_pred.values, log_weights, random_state=456)
+
+        assert_array_equal(res1, res2)
+        assert not np.array_equal(res1, res3)
+
+    def test_loo_resample_diff_axes_and_chain_none(self, array_stats, centered_eight, log_weights):
+        y_pred = centered_eight.posterior_predictive["obs"].values
+        lw_cd = np.transpose(log_weights, (1, 2, 0))
+
+        res_default = array_stats.loo_resample(
+            np.transpose(y_pred, (2, 0, 1)), log_weights, random_state=99
+        )
+        res_reordered = array_stats.loo_resample(
+            y_pred, lw_cd, chain_axis=0, draw_axis=1, random_state=99
+        )
+        res_flat = array_stats.loo_resample(
+            y_pred.reshape(-1, 8),
+            lw_cd.reshape(-1, 8),
+            chain_axis=None,
+            draw_axis=0,
+            random_state=99,
+        )
+
+        assert_array_equal(res_reordered, res_default)
+        assert_array_equal(res_flat, res_default)
+
+    def test_loo_resample_broadcasts_posterior(self, array_stats, centered_eight, log_weights):
+        mu = centered_eight.posterior["mu"].transpose("chain", "draw").values
+        resampled = array_stats.loo_resample(mu, log_weights, random_state=7)
+        assert resampled.shape == (8, 2000)
+        assert np.all(np.isfinite(resampled))

@@ -547,6 +547,38 @@ class _DiagnosticsBase(_CoreBase):
             return pit.reshape(obs_shape)
         return pit[0]
 
+    @staticmethod
+    def _loo_resample(ary, log_weights, rng=None):
+        """Resample draws using PSIS-LOO importance weights.
+
+        Parameters
+        ----------
+        ary : np.ndarray
+            Array of samples with flattened sample axis last.
+        log_weights : np.ndarray
+            Array of pre-computed PSIS log weights with flattened sample axis last.
+        rng : np.random.Generator, optional
+            Random number generator for resampling.
+
+        Returns
+        -------
+        resamples : np.ndarray
+            Resampled draws with the same shape and dtype as `ary`.
+        """
+        if rng is None:
+            rng = np.random.default_rng(31247)
+        obs_shape = ary.shape[:-1]
+        n_draws = ary.shape[-1]
+        ary_2d = ary.reshape(-1, n_draws)
+        lw_2d = log_weights.reshape(-1, n_draws)
+        probs = np.exp(lw_2d - logsumexp(lw_2d, axis=-1, keepdims=True))
+
+        resamples = np.empty_like(ary_2d)
+        for j in range(ary_2d.shape[0]):
+            resamples[j] = rng.choice(ary_2d[j], size=n_draws, p=probs[j])
+
+        return resamples.reshape(*obs_shape, n_draws)
+
     def _loo_expectation(self, ary, log_weights, kind):
         """
         Compute weighted expectation for a single observation.
