@@ -4,6 +4,7 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
+from scipy.fft import dct as scipy_dct
 from scipy.stats import gaussian_kde
 
 from arviz_stats.base.density import _DensityBase
@@ -30,6 +31,17 @@ class TestDCT:
         x = rng.normal(size=size)
         result = density.dct1d(x)
         assert len(result) == size
+
+    @pytest.mark.parametrize("size", [2, 3, 4, 5, 10, 11, 500, 501, 512, 513])
+    def test_dct1d_matches_scipy(self, density, rng, size):
+        """dct1d must match scipy's DCT-II for both even and odd lengths."""
+        x = rng.normal(size=size)
+        result = density.dct1d(x)
+        expected = scipy_dct(x, type=2)
+        # dct1d is a DCT-II whose first coefficient is half of scipy's.
+        expected = expected.copy()
+        expected[0] /= 2
+        assert_allclose(result, expected, rtol=1e-10, atol=1e-12)
 
 
 class TestBandwidthEstimators:
