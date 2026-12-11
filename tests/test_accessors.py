@@ -89,6 +89,19 @@ def test_dataset_filter_vars(idata, filter_vars):
         assert "b" not in filtered.ds.data_vars
 
 
+def test_dataset_filter_vars_does_not_mutate_accessor(idata):
+    ds = idata.posterior.dataset
+    filtered = ds.azstats.filter_vars(var_names=["a"])
+    assert "a" in filtered.ds.data_vars
+    assert "b" not in filtered.ds.data_vars
+    assert filtered is not ds.azstats
+    # the original dataset and its cached accessor are unchanged
+    assert set(ds.azstats.ds.data_vars) == {"a", "b"}
+    out = ds.azstats.ess()
+    assert "a" in out.data_vars
+    assert "b" in out.data_vars
+
+
 @pytest.mark.parametrize("filter_vars", [None, "like", "regex"])
 def test_datatree_filter_vars(idata, filter_vars):
     if filter_vars == "like":
