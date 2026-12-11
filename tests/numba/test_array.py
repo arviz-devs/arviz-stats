@@ -136,7 +136,6 @@ class TestNumbaArray:
 
     @pytest.mark.parametrize("kwargs", [{"method": "nearest"}, {"skipna": True}])
     def test_quantile_fallback_matches_base(self, rng, kwargs):
-        """Fallbacks to numpy must keep ``axis`` and honour ``skipna``."""
         from arviz_stats.base.array import BaseArray
 
         ary = rng.normal(size=(4, 100, 3))
@@ -248,14 +247,18 @@ class TestNumbaArray:
             (False, {"bw": 1}),
             (True, {"bw": 5.0}),
             (True, {"bw": 5}),
-            (False, {"bw_fct": 2}),
-            (False, {"cumulative": True}),
-            (False, {"custom_lims": (-4, 4)}),
-            (False, {"bound_correction": False}),
+            (
+                False,
+                {
+                    "bw_fct": 2,
+                    "cumulative": True,
+                    "custom_lims": (-4, 4),
+                    "bound_correction": False,
+                },
+            ),
         ],
     )
     def test_kde_kwargs_match_base(self, rng, circular, kwargs):
-        """Keyword arguments must not be dropped by the numba backend."""
         from arviz_stats.base.array import BaseArray
 
         if circular:
@@ -269,10 +272,14 @@ class TestNumbaArray:
 
     @pytest.mark.parametrize("circular", [False, True])
     def test_kde_bool_bw_raises(self, rng, circular):
-        """A boolean ``bw`` must raise like in the base backend, not be cast to 1.0."""
         ary = rng.normal(size=(4, 100))
         with pytest.raises(ValueError, match="bool"):
             NumbaArray().kde(ary, axis=-1, circular=circular, bw=True)
+
+    def test_kde_unknown_kwarg_raises(self, rng):
+        ary = rng.normal(size=(4, 100))
+        with pytest.raises(TypeError):
+            NumbaArray().kde(ary, axis=-1, unknown_kwarg=True)
 
     def test_kde_ufunc_caching(self):
         array_stats = NumbaArray()

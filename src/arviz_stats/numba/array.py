@@ -108,8 +108,6 @@ class NumbaArray(BaseArray):
         if self._kde_ufunc is None:
             # pylint: disable=line-too-long, unused-argument
             @guvectorize(
-                # the float signature must come first, otherwise a numeric ``bw``
-                # is cast to a one character string
                 [
                     "void(float64[:],float64[:],boolean,float64,boolean,float64[:],float64[:],float64[:])",
                     "void(float64[:],float64[:],boolean,UnicodeCharSeq(1),boolean,float64[:],float64[:],float64[:])",
@@ -169,17 +167,21 @@ class NumbaArray(BaseArray):
         The ufunc is cached the first time to avoid unnecessary compilation while
         ensuring the proper method of the initialized class is the one being guvectorized.
         The ufunc only takes ``bw`` and ``adaptive``, any other keyword argument
-        falls back to the base implementation, as does a boolean ``bw`` so it raises
-        like in the base implementation instead of being cast to a float.
+        falls back to the base implementation, as does a ``bw`` that is neither
+        a string nor a number.
         """
-        if set(kwargs) - {"bw", "adaptive"} or isinstance(kwargs.get("bw"), bool):
+        bw = kwargs.get("bw", "taylor" if circular else "experimental")
+        if (
+            set(kwargs) - {"bw", "adaptive"}
+            or isinstance(bw, bool)
+            or not isinstance(bw, str | int | float | np.integer | np.floating)
+        ):
             return super().kde(ary, axis=axis, circular=circular, grid_len=grid_len, **kwargs)
         if axis is not None:
             ary = process_ary_axes(ary, axis)
             kwargs["axes"] = [(-1,), (0,), (), (), ()]
         else:
             ary = ary.ravel()
-        bw = kwargs.get("bw", "taylor" if circular else "experimental")
         if not isinstance(bw, str):
             bw = float(bw)
         bw = {
