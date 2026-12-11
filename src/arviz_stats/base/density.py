@@ -42,7 +42,7 @@ class _DensityBase(_CoreBase):
         x_len = len(x)
 
         even_increasing = np.arange(0, x_len, 2)
-        odd_decreasing = np.arange(x_len - 1, 0, -2)
+        odd_decreasing = np.arange(x_len - 1 - (x_len % 2), 0, -2)
 
         x = np.concatenate((x[even_increasing], x[odd_decreasing]))
 

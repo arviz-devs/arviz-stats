@@ -25,11 +25,16 @@ class TestDCT:
         result = density.dct1d(x)
         assert result.dtype == np.float64
 
-    @pytest.mark.parametrize("size", [10, 50, 100, 256])
+    @pytest.mark.parametrize("size", [10, 11, 50, 51, 100, 101, 255, 256])
     def test_dct1d_different_sizes(self, density, rng, size):
+        from scipy.fft import dct
+
         x = rng.normal(size=size)
         result = density.dct1d(x)
+        expected = dct(x, type=2)
+        expected[0] /= 2
         assert len(result) == size
+        assert_allclose(result, expected)
 
 
 class TestBandwidthEstimators:
