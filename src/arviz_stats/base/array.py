@@ -505,8 +505,13 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         mask = np.isfinite(width) & (width > 0)
 
         valid_n_bins = np.ceil((x_max[mask] - x_min[mask]) / width[mask])
-        n_bins = max(1, int(np.ceil(np.mean(valid_n_bins)))) if valid_n_bins.size else 1
         constant = x_min == x_max
+        if ary.dtype.kind in "iub":
+            # keep each slice's integer width, narrower slices get empty bins on the right
+            n_bins = max(1, int(np.max(valid_n_bins)))
+            x_max = np.where(constant, x_max, x_min + width * n_bins)
+        else:
+            n_bins = max(1, int(np.ceil(np.mean(valid_n_bins)))) if valid_n_bins.size else 1
         if np.any(constant):
             warnings.warn("Your data appears to have a single value or no finite values")
             x_min = np.where(constant, x_min - 1e-6, x_min)
