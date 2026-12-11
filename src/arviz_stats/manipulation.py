@@ -1,5 +1,7 @@
 """Functions for manipulating samples."""
 
+from collections.abc import Hashable
+
 import numpy as np
 import xarray as xr
 from arviz_base import convert_to_dataset, convert_to_datatree, extract, rcParams
@@ -115,6 +117,10 @@ def thin(
             group=group, var_names=var_names, filter_vars=filter_vars
         ).datatree
         if coords is not None:
+            # filter_vars returns the full tree when var_names is None; select the
+            # group first so unrelated groups without these coords do not fail.
+            if isinstance(group, Hashable) and group in data.children:
+                data = data[group]
             data = data.sel(coords)
         return data.azstats.thin(sample_dims=sample_dims, group=group, factor=factor)
 

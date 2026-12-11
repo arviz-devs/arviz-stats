@@ -258,6 +258,12 @@ def test_hdi_and_eti_inputs(datatree):
     assert bool((wide_w >= narrow_w).all())
 
 
+def test_point_stats_datatree_coords_without_var_names(datatree):
+    result = mean(datatree, coords={"chain": [0, 1]})
+    assert isinstance(result, xr.DataTree)
+    assert set(result.data_vars) == {"mu", "tau", "theta"}
+
+
 def test_qds_inputs_and_quantiles(datatree):
     assert qds(datatree, nquantiles=25)["mu"].shape == (2, 25)
     assert qds(datatree.posterior)["mu"].shape == (2, 100)

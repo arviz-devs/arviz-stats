@@ -285,3 +285,20 @@ def test_rhat_ess_circular_dataset(rng):
     assert rhat(ds, circular=True)["theta"] < 1.05
     assert ess(ds, circular=True)["theta"] > 1000
     assert ess(ds)["theta"] < 100
+
+
+@pytest.mark.parametrize("func", [ess, rhat, mcse])
+def test_datatree_coords_without_var_names(centered_eight, func):
+    result = func(centered_eight, group="posterior", coords={"chain": [0, 1]})
+    assert isinstance(result, xr.DataTree)
+    assert result.name == "posterior"
+    assert "mu" in result.dataset.data_vars
+
+
+def test_rhat_nested_datatree_coords_without_var_names(centered_eight):
+    result = rhat_nested(
+        centered_eight, group="posterior", superchain_ids=[0, 1], coords={"chain": [0, 1]}
+    )
+    assert isinstance(result, xr.DataTree)
+    assert result.name == "posterior"
+    assert "mu" in result.dataset.data_vars

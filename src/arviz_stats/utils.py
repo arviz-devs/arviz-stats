@@ -526,6 +526,10 @@ def _apply_multi_input_function(
             group=group, var_names=var_names, filter_vars=filter_vars
         ).datatree
         if coords is not None:
+            # filter_vars returns the full tree when var_names is None; select the
+            # group first so unrelated groups without these coords do not fail.
+            if isinstance(group, Hashable) and group in data.children:
+                data = data[group]
             data = data.sel(coords)
         _warn_non_unique_coords(data, dims)
         return getattr(data.azstats, name)(**all_kwargs, group=group)

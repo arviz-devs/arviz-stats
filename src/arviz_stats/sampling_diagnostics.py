@@ -2,6 +2,7 @@
 
 import sys
 import warnings
+from collections.abc import Hashable
 
 import numpy as np
 import xarray as xr
@@ -146,6 +147,10 @@ def ess(
             group=group, var_names=var_names, filter_vars=filter_vars
         ).datatree
         if coords is not None:
+            # filter_vars returns the full tree when var_names is None; select the
+            # group first so unrelated groups without these coords do not fail.
+            if isinstance(group, Hashable) and group in data.children:
+                data = data[group]
             data = data.sel(coords)
         return data.azstats.ess(
             sample_dims=sample_dims,
@@ -309,6 +314,10 @@ def rhat(
             group=group, var_names=var_names, filter_vars=filter_vars
         ).datatree
         if coords is not None:
+            # filter_vars returns the full tree when var_names is None; select the
+            # group first so unrelated groups without these coords do not fail.
+            if isinstance(group, Hashable) and group in data.children:
+                data = data[group]
             data = data.sel(coords)
         return data.azstats.rhat(
             sample_dims=sample_dims, group=group, method=method, circular=circular
@@ -466,6 +475,10 @@ def rhat_nested(
             group=group, var_names=var_names, filter_vars=filter_vars
         ).datatree
         if coords is not None:
+            # filter_vars returns the full tree when var_names is None; select the
+            # group first so unrelated groups without these coords do not fail.
+            if isinstance(group, Hashable) and group in data.children:
+                data = data[group]
             data = data.sel(coords)
         return data.azstats.rhat_nested(
             sample_dims=sample_dims, group=group, method=method, superchain_ids=superchain_ids
@@ -598,6 +611,10 @@ def mcse(
             group=group, var_names=var_names, filter_vars=filter_vars
         ).datatree
         if coords is not None:
+            # filter_vars returns the full tree when var_names is None; select the
+            # group first so unrelated groups without these coords do not fail.
+            if isinstance(group, Hashable) and group in data.children:
+                data = data[group]
             data = data.sel(coords)
         return data.azstats.mcse(
             sample_dims=sample_dims, group=group, method=method, prob=prob, circular=circular

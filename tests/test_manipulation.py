@@ -105,6 +105,12 @@ def test_thin_datatree_single_var(datatree):
     assert "tau" not in thinned
 
 
+def test_thin_datatree_coords_without_var_names(datatree):
+    thinned = thin(datatree, factor=2, coords={"chain": [0, 1]})
+    assert thinned.sizes["chain"] == 2
+    assert thinned.sizes["draw"] == datatree.posterior.sizes["draw"] // 2
+
+
 def test_thin_auto_factor(datatree):
     thinned = thin(datatree, factor="auto")
     assert thinned.sizes["draw"] <= datatree.posterior.sizes["draw"]
