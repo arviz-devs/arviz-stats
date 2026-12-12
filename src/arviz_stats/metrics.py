@@ -607,6 +607,11 @@ def _extract_and_reindex(data, group, var_names, sample_dims, num_samples, rando
         random_seed=random_seed,
         keep_dataset=True,
     )
+    if "sample" not in extracted.dims:
+        # extract does not stack a single sample dimension, so it keeps its own name
+        (sample_dim,) = [sample_dims] if isinstance(sample_dims, str) else sample_dims
+        extracted = extracted.rename({sample_dim: "sample"})
+        return extracted.assign_coords(sample=range(extracted.sizes["sample"]))
     n_samples = extracted.sizes["sample"]
     return (
         extracted.reset_index("sample")

@@ -179,6 +179,19 @@ def test_generate_survival_curves_output_shape(survival_datatree_predictive):
     assert times_data.shape[1] <= num_samples
 
 
+def test_generate_survival_curves_single_sample_dim(survival_datatree_predictive):
+    pred = survival_datatree_predictive.posterior_predictive["times"].values
+    obs = {"times": survival_datatree_predictive.observed_data["times"].values}
+    one_chain = azb.from_dict({"posterior_predictive": {"times": pred[:1]}, "observed_data": obs})
+    single_dim = azb.from_dict(
+        {"posterior_predictive": {"times": pred[0]}, "observed_data": obs}, sample_dims=["draw"]
+    )
+    expected = generate_survival_curves(one_chain, var_names=["times"])
+    result = generate_survival_curves(single_dim, var_names=["times"])
+    np.testing.assert_array_equal(result["times"].values, expected["times"].values)
+    assert result["times"].dims == expected["times"].dims
+
+
 def test_generate_survival_curves_default_num_samples(survival_datatree_predictive):
     result = generate_survival_curves(
         survival_datatree_predictive,
