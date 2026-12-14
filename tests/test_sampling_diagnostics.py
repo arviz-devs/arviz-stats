@@ -310,6 +310,5 @@ def test_diagnose_with_precomputed_stats():
         data, stats={"rhat": custom_rhat}, return_diagnostics=True, show_diagnostics=False
     )
 
-    # Assert that the custom rhat was used
     assert "rhat" in diagnostics
     assert diagnostics["rhat"]["rhat_values"] is not None
