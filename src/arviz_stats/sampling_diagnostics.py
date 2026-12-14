@@ -735,15 +735,15 @@ def diagnose(
     group : str, default "posterior"
         Group to check for convergence diagnostics (R-hat, ESS).
     rhat_max : float, default 1.01
-        Maximum acceptable R-hat value. Parameters with R-hat > rhat_max
-        will be flagged.
+        Maximum acceptable R-hat value. R-hat is the maximum of the rank-normalized and
+        folded rank-normalized R-hat. Parameters with R-hat > rhat_max will be flagged.
     ess_min_ratio : float, default 0.001
-        Minimum acceptable ratio of ESS to total samples. Parameters with
-        ESS/N < ess_min_ratio will be flagged.
+        Minimum acceptable ratio of ESS to total samples. ESS is the minimum of the
+        bulk and tail ESS. Parameters with ESS/N < ess_min_ratio will be flagged.
     ess_threshold : int, optional
-        Minimum acceptable ESS value. Parameters with ESS < ess_threshold
-        will be flagged. Defaults to 100 * number of chains. If None and the chain
-        dimension is not present, this check will be skipped.
+        Minimum acceptable ESS value, compared with the minimum of the bulk and tail ESS.
+        Parameters with ESS < ess_threshold will be flagged. Defaults to 100 * number of
+        chains. If None and the chain dimension is not present, this check will be skipped.
     bfmi_threshold : float, default 0.3
         Minimum acceptable E-BFMI value. Values below this threshold indicate
         potential issues with the sampler's exploration.
@@ -753,8 +753,17 @@ def diagnose(
         If True, return a dictionary with detailed diagnostic results in addition
         to the boolean has_errors flag.
     stats : dict, optional
-        Dictionary of pre-computed diagnostics. Can contain keys "bfmi", "ess",
-        and "rhat". If a key is provided, the corresponding diagnostic will not be computed.
+        Pre-computed diagnostics to use instead of computing them, for example to use
+        :func:`rhat_nested` or a tail ESS with a different ``prob``. Valid keys are:
+
+        - "rhat": replaces the maximum of the rank-normalized and folded R-hat.
+        - "ess": replaces the minimum of the bulk and tail ESS. It is used for both
+          the ``ess_min_ratio`` and the ``ess_threshold`` checks.
+        - "bfmi": replaces the E-BFMI values, one per chain.
+
+        "rhat" and "ess" must be Datasets or DataTrees and "bfmi" a DataArray or a
+        DataTree with an "energy" variable. Pre-computed values are not filtered
+        by ``var_names``, ``filter_vars`` or ``coords``.
 
     Returns
     -------
