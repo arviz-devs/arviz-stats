@@ -701,6 +701,7 @@ def diagnose(
     bfmi_threshold=0.3,
     show_diagnostics=True,
     return_diagnostics=False,
+    stats=None,
 ):
     """Run comprehensive diagnostic checks for MCMC sampling.
 
@@ -734,15 +735,15 @@ def diagnose(
     group : str, default "posterior"
         Group to check for convergence diagnostics (R-hat, ESS).
     rhat_max : float, default 1.01
-        Maximum acceptable R-hat value. Parameters with R-hat > rhat_max
-        will be flagged.
+        Maximum acceptable R-hat value. R-hat is the maximum of the rank-normalized and
+        folded rank-normalized R-hat. Parameters with R-hat > rhat_max will be flagged.
     ess_min_ratio : float, default 0.001
-        Minimum acceptable ratio of ESS to total samples. Parameters with
-        ESS/N < ess_min_ratio will be flagged.
+        Minimum acceptable ratio of ESS to total samples. ESS is the minimum of the
+        bulk and tail ESS. Parameters with ESS/N < ess_min_ratio will be flagged.
     ess_threshold : int, optional
-        Minimum acceptable ESS value. Parameters with ESS < ess_threshold
-        will be flagged. Defaults to 100 * number of chains. If None and the chain
-        dimension is not present, this check will be skipped.
+        Minimum acceptable ESS value, compared with the minimum of the bulk and tail ESS.
+        Parameters with ESS < ess_threshold will be flagged. Defaults to 100 * number of
+        chains. If None and the chain dimension is not present, this check will be skipped.
     bfmi_threshold : float, default 0.3
         Minimum acceptable E-BFMI value. Values below this threshold indicate
         potential issues with the sampler's exploration.
@@ -751,6 +752,18 @@ def diagnose(
     return_diagnostics : bool, default False
         If True, return a dictionary with detailed diagnostic results in addition
         to the boolean has_errors flag.
+    stats : dict, optional
+        Pre-computed diagnostics to use instead of computing them, for example to use
+        :func:`rhat_nested` or a tail ESS with a different ``prob``. Valid keys are:
+
+        - "rhat": replaces the maximum of the rank-normalized and folded R-hat.
+        - "ess": replaces the minimum of the bulk and tail ESS. It is used for both
+          the ``ess_min_ratio`` and the ``ess_threshold`` checks.
+        - "bfmi": replaces the E-BFMI values, one per chain.
+
+        "rhat" and "ess" must be Datasets or DataTrees and "bfmi" a DataArray or a
+        DataTree with an "energy" variable. Pre-computed values are not filtered
+        by ``var_names``, ``filter_vars`` or ``coords``.
 
     Returns
     -------
@@ -887,7 +900,12 @@ def diagnose(
 
     # Check E-BFMI
     if sample_stats_available and "energy" in sample_stats:
-        bfmi_values = bfmi(dt, sample_dims=sample_dims)["energy"]
+        if stats is not None and "bfmi" in stats:
+            bfmi_values = stats["bfmi"]
+            if hasattr(bfmi_values, "dataset"):
+                bfmi_values = bfmi_values.dataset["energy"]
+        else:
+            bfmi_values = bfmi(dt, sample_dims=sample_dims)["energy"]
 
         low_bfmi = bfmi_values < bfmi_threshold
         chain_dim = low_bfmi.dims[0]
@@ -914,26 +932,30 @@ def diagnose(
             messages.append("E-BFMI satisfactory for all chains.")
 
     # Check ESS
-    ess_bulk = ess(
-        dt,
-        sample_dims=sample_dims,
-        group=group,
-        var_names=var_names,
-        filter_vars=filter_vars,
-        coords=coords,
-        method="bulk",
-    )
-    ess_tail = ess(
-        dt,
-        sample_dims=sample_dims,
-        group=group,
-        var_names=var_names,
-        filter_vars=filter_vars,
-        coords=coords,
-        method="tail",
-    )
-
-    ess_min = np.minimum(ess_bulk.dataset, ess_tail.dataset)
+    if stats is not None and "ess" in stats:
+        ess_min = stats["ess"]
+        if hasattr(ess_min, "dataset"):
+            ess_min = ess_min.dataset
+    else:
+        ess_bulk = ess(
+            dt,
+            sample_dims=sample_dims,
+            group=group,
+            var_names=var_names,
+            filter_vars=filter_vars,
+            coords=coords,
+            method="bulk",
+        )
+        ess_tail = ess(
+            dt,
+            sample_dims=sample_dims,
+            group=group,
+            var_names=var_names,
+            filter_vars=filter_vars,
+            coords=coords,
+            method="tail",
+        )
+        ess_min = np.minimum(ess_bulk.dataset, ess_tail.dataset)
     ess_ratio = ess_min / total_samples
     bad_ess_params = [var for var in ess_ratio.data_vars if (ess_ratio[var] < ess_min_ratio).any()]
 
@@ -968,9 +990,7 @@ def diagnose(
 
     if ess_threshold is not None:
         below_minimum_params = [
-            var
-            for var in ess_bulk.dataset.data_vars
-            if (ess_bulk.dataset[var] < ess_threshold).any()
+            var for var in ess_min.data_vars if (ess_min[var] < ess_threshold).any()
         ]
 
         if below_minimum_params:
@@ -987,26 +1007,30 @@ def diagnose(
             messages.append("Effective sample size satisfactory for all parameters.")
 
     # Check R-hat
-    rhat_rank = rhat(
-        dt,
-        sample_dims=sample_dims,
-        group=group,
-        var_names=var_names,
-        filter_vars=filter_vars,
-        coords=coords,
-        method="rank",
-    )
-    rhat_folded = rhat(
-        dt,
-        sample_dims=sample_dims,
-        group=group,
-        var_names=var_names,
-        filter_vars=filter_vars,
-        coords=coords,
-        method="folded",
-    )
-
-    rhat_max_vals = np.maximum(rhat_rank.dataset, rhat_folded.dataset)
+    if stats is not None and "rhat" in stats:
+        rhat_max_vals = stats["rhat"]
+        if hasattr(rhat_max_vals, "dataset"):
+            rhat_max_vals = rhat_max_vals.dataset
+    else:
+        rhat_rank = rhat(
+            dt,
+            sample_dims=sample_dims,
+            group=group,
+            var_names=var_names,
+            filter_vars=filter_vars,
+            coords=coords,
+            method="rank",
+        )
+        rhat_folded = rhat(
+            dt,
+            sample_dims=sample_dims,
+            group=group,
+            var_names=var_names,
+            filter_vars=filter_vars,
+            coords=coords,
+            method="folded",
+        )
+        rhat_max_vals = np.maximum(rhat_rank.dataset, rhat_folded.dataset)
     bad_rhat_params = [
         var for var in rhat_max_vals.data_vars if (rhat_max_vals[var] > rhat_max).any()
     ]
