@@ -4,7 +4,7 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
-from scipy.stats import beta, binom, expon
+from scipy.stats import beta, binom, expon, hypergeom, rankdata
 
 from arviz_stats.base import array_stats
 
@@ -16,6 +16,15 @@ def _cauchy_combination(ps, truncate=True):
         cauchy_vals = np.where(ps < 0.5, cauchy_vals, 0.0)
     mean_val = np.mean(cauchy_vals)
     return 0.5 - np.arctan(mean_val) / np.pi
+
+
+def _ar1_chain(rng, n_draws, phi=0.9):
+    noise = rng.normal(size=n_draws)
+    chain = np.empty(n_draws)
+    chain[0] = noise[0]
+    for t in range(1, n_draws):
+        chain[t] = phi * chain[t - 1] + noise[t]
+    return chain
 
 
 class TestShapleyMean:
@@ -49,6 +58,17 @@ class TestShapleyMean:
         result = array_stats._shapley_mean(x)
         assert len(result) == 5
         assert np.all(np.isfinite(result))
+
+    def test_batched_values(self):
+        x = np.array([[[1.0, 2.0], [3.0, 5.0]], [[-1.0, 1.0], [0.0, 0.0]]])
+        expected = np.array([[[0.25, 1.25], [1.0, 3.0]], [[-1.0, 1.0], [0.0, 0.0]]])
+        assert_allclose(array_stats._shapley_mean(x), expected)
+
+    @pytest.mark.parametrize("shape", [(3, 0), (3, 1), (0, 1), (0, 2)])
+    def test_batched_empty_and_singleton(self, shape):
+        result = array_stats._shapley_mean(np.ones(shape))
+        assert result.shape == shape
+        assert_allclose(result, np.zeros(shape))
 
 
 class TestCauchyCombination:
@@ -153,9 +173,8 @@ class TestUniformityTestPritC:
         x_sorted = np.sort(x)
         len_x = len(x_sorted)
         ranks = np.searchsorted(x_sorted, x_sorted, side="right")
-        probs1 = binom.cdf(ranks, len_x, x_sorted)
-        probs2 = binom.cdf(ranks - 1, len_x, x_sorted)
-        ps = 2 * np.minimum(probs1, 1 - probs2)
+        mid_probs = binom.cdf(ranks, len_x, x_sorted) - 0.5 * binom.pmf(ranks, len_x, x_sorted)
+        ps = 2 * np.minimum(mid_probs, 1 - mid_probs)
         expected_p = _cauchy_combination(ps, truncate=True)
 
         assert_allclose(p_value, expected_p, atol=1e-10)
@@ -271,14 +290,14 @@ class TestUniformityTestGeneral:
         assert shapley.shape == (2, 3, 80)
         assert shapley_unsorted.shape == (2, 3, 80)
 
-    @pytest.mark.parametrize("method", ["pot_c", "prit_c"])
+    @pytest.mark.parametrize("method", ["pot_c"])
     def test_all_pointwise_ps_above_half(self, method):
         """An evenly spaced grid makes every pointwise p-value >= 0.5."""
         grid = (np.arange(300) + 0.5) / 300
         p_value, *_ = array_stats.uniformity_test(grid, method=method)
         assert_allclose(p_value, 0.5, atol=1e-10)
 
-    @pytest.mark.parametrize("method", ["pot_c", "prit_c"])
+    @pytest.mark.parametrize("method", ["pot_c"])
     def test_batched_with_grid_column(self, method):
         """One all-ps-above-half row must not abort a batched call."""
         rng = np.random.default_rng(0)
@@ -300,6 +319,15 @@ class TestUniformityTestGeneral:
 class TestMchainUniformity:
     """Tests for the multi-chain uniformity test."""
 
+    @pytest.mark.parametrize(
+        "pop_size,successes,n_draws",
+        [(4, 2, 1), (400, 43, 100), (400, 198, 100), (400, 356, 100), (4000, 1998, 1000)],
+    )
+    def test_hypergeom_pmf_row(self, pop_size, successes, n_draws):
+        actual = array_stats._hypergeom_pmf_row(pop_size, successes, n_draws)
+        expected = hypergeom.pmf(np.arange(n_draws + 1), pop_size, successes, n_draws)
+        assert_allclose(actual, expected, rtol=1e-10, atol=1e-300)
+
     def test_basic_shape(self):
         rng = np.random.default_rng(42)
         ranks = rng.uniform(size=(4, 100))
@@ -318,11 +346,46 @@ class TestMchainUniformity:
     def test_different_chains_low_pvalue(self):
         rng = np.random.default_rng(123)
         n_chains, n_draws = 4, 200
-        ranks = np.empty((n_chains, n_draws))
+        samples = np.empty((n_chains, n_draws))
         for i in range(n_chains):
-            ranks[i] = rng.beta(0.5 + i * 2, 5 - i, size=n_draws)
+            samples[i] = rng.beta(0.5 + i * 2, 5 - i, size=n_draws)
+        ranks = rankdata(samples, method="average").reshape(n_chains, n_draws)
+        ranks /= n_chains * n_draws + 1
         p_value, *_ = array_stats.mchain_uniformity_test(ranks)
-        assert p_value < 0.05, f"Different chains yielded p={p_value}, expected < 0.05"
+        assert p_value < 0.05
+
+    def test_geyer_taus_detects_autocorrelation(self):
+        rng = np.random.default_rng(0)
+        n_draws = 2000
+        z = np.arange(1, n_draws + 1) / (n_draws + 1)
+        tau_iid = array_stats._geyer_taus(rng.uniform(size=n_draws), z, max_lag=100)
+        tau_ar = array_stats._geyer_taus(_ar1_chain(rng, n_draws), z, max_lag=100)
+        assert np.median(tau_iid) < 1.5
+        assert np.median(tau_ar) > 5
+
+    def test_geyer_taus_lag_cap_and_constant_indicators(self):
+        chain = np.array([0.0, 1.0, 0.0, 1.0])
+        z = np.array([0.0, 0.5, 1.0])
+        assert_allclose(array_stats._geyer_taus(chain, z, 2), [-0.5, -0.5, 1])
+        assert_allclose(array_stats._geyer_taus(chain, z, 3), [0, 0, 1], atol=1e-14)
+
+    def test_autocorrelation_correction(self, monkeypatch):
+        """Autocorrelated but exchangeable chains must not be flagged as non-uniform."""
+        rng = np.random.default_rng(3)
+        n_chains, n_draws = 4, 1000
+        samples = np.stack([_ar1_chain(rng, n_draws) for _ in range(n_chains)])
+        ranks = rankdata(samples, method="average").reshape(n_chains, n_draws)
+        ranks /= n_chains * n_draws + 1
+
+        p_value, *_ = array_stats.mchain_uniformity_test(ranks)
+
+        monkeypatch.setattr(
+            array_stats, "_geyer_taus", staticmethod(lambda chain, z, max_lag: np.ones_like(z))
+        )
+        p_value_uncorrected, *_ = array_stats.mchain_uniformity_test(ranks)
+
+        assert p_value_uncorrected < 0.01
+        assert p_value > p_value_uncorrected
 
     def test_batched_3d(self):
         rng = np.random.default_rng(7)

@@ -7,7 +7,7 @@ from collections.abc import Sequence
 
 import numpy as np
 from scipy import stats
-from scipy.special import logsumexp
+from scipy.special import gammaln, logsumexp  # pylint: disable=no-name-in-module
 
 from arviz_stats.base.circular_utils import circular_diff, circular_mean, circular_sd, circular_var
 from arviz_stats.base.core import _CoreBase
@@ -75,6 +75,14 @@ class _DiagnosticsBase(_CoreBase):
         ary = self._z_scale(ary)
         return ary
 
+    def _circular_center(self, ary):
+        """Express angles as wrapped deviations from their pooled circular mean."""
+        return self._circular_standardize(ary - self.circular_mean(ary))
+
+    def _circular(self, ary, func, **kwargs):
+        """Apply a diagnostic to angles on their deviations from the circular mean."""
+        return func(self._circular_center(ary), **kwargs)
+
     def _rhat(self, ary):  # pylint: disable=no-self-use
         """Compute the rhat for a 2d array."""
         ary = np.asarray(ary, dtype=float)
@@ -140,51 +148,20 @@ class _DiagnosticsBase(_CoreBase):
     def _ess(self, ary, relative=False):
         """Compute the effective sample size for a 2D array."""
         ary = np.asarray(ary, dtype=float)
-        if (np.max(ary) - np.min(ary)) < np.finfo(float).resolution:  # pylint: disable=no-member
+        spread = np.max(ary) - np.min(ary)
+        scale = np.max(np.abs(ary))
+        if np.isfinite(spread) and spread <= np.finfo(float).resolution * scale:  # pylint: disable=no-member
             return ary.size
+
         n_chain, n_draw = ary.shape
         acov = self.autocov(ary, axis=1)
         chain_mean = ary.mean(axis=1)
-        mean_var = np.mean(acov[:, 0]) * n_draw / (n_draw - 1.0)
-        var_plus = mean_var * (n_draw - 1.0) / n_draw
-        if n_chain > 1:
-            var_plus += np.var(chain_mean, axis=None, ddof=1)
-
-        rho_hat_t = np.zeros(n_draw)
-        rho_hat_even = 1.0
-        rho_hat_t[0] = rho_hat_even
-        rho_hat_odd = 1.0 - (mean_var - np.mean(acov[:, 1])) / var_plus
-        rho_hat_t[1] = rho_hat_odd
-
-        # Geyer's initial positive sequence
-        t = 1
-        while t < (n_draw - 3) and (rho_hat_even + rho_hat_odd) > 0.0:
-            rho_hat_even = 1.0 - (mean_var - np.mean(acov[:, t + 1])) / var_plus
-            rho_hat_odd = 1.0 - (mean_var - np.mean(acov[:, t + 2])) / var_plus
-            if (rho_hat_even + rho_hat_odd) >= 0:
-                rho_hat_t[t + 1] = rho_hat_even
-                rho_hat_t[t + 2] = rho_hat_odd
-            t += 2
-
-        max_t = t - 2
-        # improve estimation
-        if rho_hat_even > 0:
-            rho_hat_t[max_t + 1] = rho_hat_even
-        # Geyer's initial monotone sequence
-        t = 1
-        while t <= max_t - 2:
-            if (rho_hat_t[t + 1] + rho_hat_t[t + 2]) > (rho_hat_t[t - 1] + rho_hat_t[t]):
-                rho_hat_t[t + 1] = (rho_hat_t[t - 1] + rho_hat_t[t]) / 2.0
-                rho_hat_t[t + 2] = rho_hat_t[t + 1]
-            t += 2
-
+        chain_mean_term = np.var(chain_mean, axis=None, ddof=1) if n_chain > 1 else 0.0
+        tau_hat, rho_hat = self._geyer_ess(acov, chain_mean_term)
         ess = n_chain * n_draw
-        tau_hat = (
-            -1.0 + 2.0 * np.sum(rho_hat_t[: max_t + 1]) + np.sum(rho_hat_t[max_t + 1 : max_t + 2])
-        )
         tau_hat = max(tau_hat, 1 / np.log10(ess))
         ess = (1 if relative else ess) / tau_hat
-        if np.isnan(rho_hat_t).any():
+        if np.isnan(rho_hat).any():
             ess = np.nan
         return ess
 
@@ -298,6 +275,8 @@ class _DiagnosticsBase(_CoreBase):
         ary = np.asarray(ary)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 1}):
             return np.nan
+        if circular:
+            ary = self._circular_center(ary)
         ess = self._ess_mean(ary)
         if circular:
             sd = stats.circstd(ary, high=np.pi, low=-np.pi, normalize=True)
@@ -330,13 +309,12 @@ class _DiagnosticsBase(_CoreBase):
             ary = ary.astype(int)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 1}):
             return np.nan
+        if circular:
+            ary = self._circular_center(ary)
         ess = self._ess_quantile(ary, prob)
         probability = [0.1586553, 0.8413447]
         with np.errstate(invalid="ignore"):
             ppf = stats.beta.ppf(probability, ess * prob + 1, ess * (1 - prob) + 1)
-        if circular:
-            mean = np.angle(np.mean(np.exp(1j * ary)))
-            ary = np.angle(np.exp(1j * (ary - mean)))
         sorted_ary = np.sort(ary.ravel())
         size = sorted_ary.size
         ppf_size = ppf * size - 1
@@ -565,6 +543,7 @@ class _DiagnosticsBase(_CoreBase):
             else:
                 urvs = rng.uniform(size=pit_lower.shape)
                 pit = pit_lower + urvs * pit_at_obs
+            pit = np.minimum(pit, 1)
 
         if obs_shape:
             return pit.reshape(obs_shape)
@@ -691,6 +670,44 @@ class _DiagnosticsBase(_CoreBase):
         return loo_r_squared
 
     @staticmethod
+    def _log_lik_nonfactorized(resid, prec, df=None):
+        """
+        Compute pointwise conditional log-likelihoods of a multivariate normal or Student-t.
+
+        Parameters
+        ----------
+        resid : np.ndarray
+            Observed values minus the mean, with shape (..., n_obs).
+        prec : np.ndarray
+            Precision matrix with shape (..., n_obs, n_obs).
+        df : np.ndarray, optional
+            Degrees of freedom of the Student-t with shape (...). If None, the
+            distribution is normal.
+
+        Returns
+        -------
+        log_lik : np.ndarray
+            Log-likelihood of each observation given all the others, with shape (..., n_obs).
+        """
+        prec_diag = np.diagonal(prec, axis1=-2, axis2=-1)
+        prec_resid = (prec @ resid[..., None])[..., 0]
+        quad = prec_resid**2 / prec_diag
+
+        if df is None:
+            return 0.5 * (np.log(prec_diag) - quad - np.log(2 * np.pi))
+
+        df = np.asarray(df)[..., None]
+        alpha = 0.5 * (df + resid.shape[-1])
+        beta = df + np.sum(resid * prec_resid, axis=-1, keepdims=True) - quad
+        return (
+            gammaln(alpha)
+            - gammaln(alpha - 0.5)
+            - 0.5 * np.log(np.pi)
+            + 0.5 * (np.log(prec_diag) - np.log(beta))
+            - alpha * np.log1p(quad / beta)
+        )
+
+    @staticmethod
     def _mixture(ary, obs_axes, sample_axes, log_jacobian=None):
         """
         Compute mixture importance sampling LOO (Mix-IS-LOO).
@@ -716,14 +733,14 @@ class _DiagnosticsBase(_CoreBase):
             Mixture log weights
         """
         ary = np.asarray(ary)
-        n_samples = np.prod([ary.shape[ax] for ax in sample_axes])
 
         l_common = logsumexp(-ary, axis=obs_axes, keepdims=True)
         mix_log_weights = -ary - l_common
+        log_weights_norm = logsumexp(mix_log_weights, axis=sample_axes, keepdims=True)
 
         log_norm = logsumexp(-l_common, axis=sample_axes)
-        elpd_i = log_norm - logsumexp(mix_log_weights, axis=sample_axes)
-        lppd_i = logsumexp(ary, axis=sample_axes, b=1 / n_samples)
+        elpd_i = log_norm - np.squeeze(log_weights_norm, axis=sample_axes)
+        lppd_i = logsumexp(ary - l_common, axis=sample_axes) - log_norm
 
         if log_jacobian is not None:
             log_jacobian = np.asarray(log_jacobian)
@@ -731,6 +748,7 @@ class _DiagnosticsBase(_CoreBase):
             lppd_i = lppd_i + log_jacobian
 
         p_loo_i = lppd_i - elpd_i
+        mix_log_weights = mix_log_weights - log_weights_norm
         return elpd_i, p_loo_i, mix_log_weights
 
     @staticmethod
@@ -1228,10 +1246,12 @@ class _DiagnosticsBase(_CoreBase):
 
             if abs(max_tail - min_tail) >= np.finfo(float).eps:
                 if log_weights:
-                    draws_tail = np.exp(draws_tail)
+                    exceedances = -np.exp(draws_tail) * np.expm1(cutoff - draws_tail)
                     cutoff = np.exp(cutoff)
+                else:
+                    exceedances = draws_tail - cutoff
 
-                khat, sigma = self._gpdfit(draws_tail - cutoff)
+                khat, sigma = self._gpdfit(exceedances)
 
                 if np.isfinite(khat) and smooth_draws:
                     p = np.arange(0.5, n_draws_tail) / n_draws_tail
@@ -1356,19 +1376,21 @@ class _DiagnosticsBase(_CoreBase):
 
         z = (q - mu) / sigma
 
-        if abs(k) < 1e-15:
-            p = -np.expm1(-z)
+        if k == 0:
+            log_sf = -z
         else:
             with np.errstate(divide="ignore"):
-                p = -np.expm1(np.log1p(np.maximum(k * z, -1)) / -k)
+                log_sf = np.log1p(np.maximum(k * z, -1)) / -k
 
-        p = np.clip(p, 0, 1)
+        log_sf = np.minimum(log_sf, 0)
 
-        if not lower_tail:
-            p = 1 - p
-
-        if log_p:
-            p = np.log(p)
+        if lower_tail:
+            p = -np.expm1(log_sf)
+            if log_p:
+                with np.errstate(divide="ignore"):
+                    p = np.log(p)
+        else:
+            p = log_sf if log_p else np.exp(log_sf)
 
         return p
 

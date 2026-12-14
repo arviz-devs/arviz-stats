@@ -2,6 +2,7 @@
 
 # pylint: disable=redefined-outer-name, unused-argument
 import copy
+import warnings
 
 import numpy as np
 import pytest
@@ -13,7 +14,7 @@ azb = importorskip("arviz_base")
 pd = importorskip("pandas")
 sp = importorskip("scipy")
 
-from arviz_stats import compare, loo, loo_subsample, update_subsample
+from arviz_stats import compare, lfo_cv, loo, loo_subsample, update_subsample
 from arviz_stats.loo import _calculate_ics
 from arviz_stats.loo.compare import _round_compare
 from arviz_stats.utils import ELPDData, ELPDDataLOOKFold
@@ -126,6 +127,7 @@ def test_compare_mixed_elpd_methods(centered_eight, non_centered_eight):
         warning=False,
         good_k=None,
         elpd_i=other_result.elpd_i,
+        observed=other_result.observed,
         n_folds=4,
     )
 
@@ -175,6 +177,22 @@ def test_compare_lfo(lfo_result_factory):
 
     assert len(result) == 2
     assert_allclose(result["weight"].sum(), 1.0)
+
+
+def test_compare_lfo_refits_not_flagged(varying_lfo_wrapper, lfo_varying_data):
+    result = lfo_cv(
+        lfo_varying_data,
+        varying_lfo_wrapper,
+        min_observations=3,
+        forecast_horizon=2,
+        method="approx",
+        k_threshold=0.5,
+        pointwise=True,
+    )
+
+    comparison = compare({"m1": result, "m2": result})
+
+    assert (comparison["diag_elpd"] == "").all()
 
 
 def test_compare_lfo_mixed_settings(lfo_result_factory):
@@ -276,6 +294,37 @@ def test_compare_subsampled(centered_eight_with_sigma, centered_eight):
 
 
 @pytest.mark.filterwarnings("ignore::UserWarning")
+def test_compare_subsampled_partial_overlap(centered_eight, non_centered_eight):
+    loo_a = loo_subsample(
+        centered_eight, observations=np.array([0, 1, 2, 3, 4]), var_name="obs", pointwise=True
+    )
+    loo_b = loo_subsample(
+        non_centered_eight, observations=np.array([2, 3, 4, 5, 6]), var_name="obs", pointwise=True
+    )
+
+    with pytest.warns(UserWarning, match="Naive diff SE is used"):
+        result = compare({"a": loo_a, "b": loo_b}, method="pseudo-BMA", round_to="none")
+
+    assert_allclose(result["elpd_diff"].iloc[1], -abs(loo_a.elpd - loo_b.elpd))
+    assert_allclose(result["dse"].iloc[1], np.sqrt(loo_a.se**2 + loo_b.se**2))
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+def test_compare_subsampled_nested(centered_eight, non_centered_eight):
+    loo_a = loo_subsample(
+        centered_eight, observations=np.array([0, 1, 2, 3, 4, 5]), var_name="obs", pointwise=True
+    )
+    loo_b = loo_subsample(
+        non_centered_eight, observations=np.array([0, 1, 2, 3]), var_name="obs", pointwise=True
+    )
+
+    with pytest.warns(UserWarning, match="observations included in loo calculations") as record:
+        compare({"a": loo_a, "b": loo_b}, method="pseudo-BMA")
+
+    assert not any("Naive diff SE" in str(warning.message) for warning in record)
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
 def test_compare_subsampled_with_full_loo(centered_eight_with_sigma):
     loo_sub = loo_subsample(
         centered_eight_with_sigma,
@@ -294,6 +343,32 @@ def test_compare_subsampled_with_full_loo(centered_eight_with_sigma):
     assert "subsampling_dse" in result.columns
     assert np.isfinite(result["subsampling_dse"].values).all()
     assert_allclose(result["weight"].sum(), 1.0)
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+def test_compare_subsampled_with_multiple_full_loo(centered_eight, non_centered_eight):
+    loo_centered = loo(centered_eight, pointwise=True)
+    loo_non_centered = loo(non_centered_eight, pointwise=True)
+    loo_sub = loo_subsample(
+        centered_eight,
+        observations=np.array([4, 5, 6, 7]),
+        pointwise=True,
+    )
+
+    result = compare(
+        {
+            "centered": loo_centered,
+            "non_centered": loo_non_centered,
+            "centered_sub": loo_sub,
+        },
+        method="pseudo-BMA",
+        round_to="none",
+    )
+
+    assert result.index[0] in ("centered", "non_centered")
+    assert result.loc["non_centered", "subsampling_dse"] == 0.0
+    assert result.loc["centered", "subsampling_dse"] == 0.0
+    assert result.loc["centered_sub", "subsampling_dse"] > 0.0
 
 
 @pytest.mark.filterwarnings("ignore::UserWarning")
@@ -451,14 +526,45 @@ def test_compare_elpd_i_extra_dim(centered_eight, extra_dim_model):
     log_lik = centered_eight.log_likelihood["obs"]
     log_liks = {"a": log_lik, "b": log_lik - log_lik.school.copy(data=delta)}
     log_liks[extra_dim_model] = log_liks[extra_dim_model].expand_dims(extra=1, axis=-1)
+    observed = {"a": centered_eight.observed_data["obs"], "b": centered_eight.observed_data["obs"]}
+    observed[extra_dim_model] = observed[extra_dim_model].expand_dims(extra=1, axis=-1)
     elpds = {}
     for name, model_log_lik in log_liks.items():
         data = centered_eight.copy()
         data["log_likelihood"] = data["log_likelihood"].to_dataset().assign(obs=model_log_lik)
+        data["observed_data"] = data["observed_data"].to_dataset().assign(obs=observed[name])
         elpds[name] = loo(data)
     result = compare(elpds, round_to="none")
     assert_allclose(result.loc["b", "elpd_diff"], -delta.sum())
     assert_allclose(result.loc["b", "dse"], np.sqrt(delta.size) * delta.std(ddof=1))
+
+
+@pytest.mark.parametrize("precomputed", [False, True])
+def test_compare_different_observed(centered_eight, non_centered_eight, precomputed):
+    reordered = non_centered_eight.copy()
+    reordered["observed_data"] = reordered["observed_data"].to_dataset().sortby("school")
+    models = {"centered": centered_eight, "reordered": reordered}
+    if precomputed:
+        models = {name: loo(data, pointwise=True) for name, data in models.items()}
+    with pytest.warns(UserWarning, match="same observed data"):
+        compare(models)
+
+
+def test_compare_missing_observed(centered_eight, non_centered_eight):
+    missing = non_centered_eight.drop_nodes("observed_data")
+    with pytest.warns(UserWarning, match="same observed data"):
+        compare({"centered": centered_eight, "missing": missing})
+
+
+def test_compare_no_observed(centered_eight, non_centered_eight):
+    models = {
+        "centered": centered_eight.drop_nodes("observed_data"),
+        "non_centered": non_centered_eight.drop_nodes("observed_data"),
+    }
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        compare(models)
+    assert [str(item.message) for item in record] == []
 
 
 @pytest.mark.filterwarnings("ignore::UserWarning")

@@ -75,7 +75,7 @@ class BaseDataArray:
             },
         ).assign_coords({"ci_bound": hdi_coord})
 
-    def ess(self, da, sample_dims=None, method="bulk", relative=False, prob=None):
+    def ess(self, da, sample_dims=None, method="bulk", relative=False, prob=None, circular=False):
         """Compute ess on DataArray input."""
         dims, chain_axis, draw_axis = validate_dims_chain_draw_axis(sample_dims)
         if method in ("tail", "local") and isinstance(prob, Sequence):
@@ -93,6 +93,7 @@ class BaseDataArray:
                 "method": method,
                 "relative": relative,
                 "prob": prob,
+                "circular": circular,
                 "chain_axis": chain_axis,
                 "draw_axis": draw_axis,
             },
@@ -109,7 +110,7 @@ class BaseDataArray:
             func_kwargs={"relative": relative},
         )
 
-    def rhat(self, da, sample_dims=None, method="bulk"):
+    def rhat(self, da, sample_dims=None, method="bulk", circular=False):
         """Compute rhat on DataArray input."""
         dims = validate_dims(sample_dims)
         if len(dims) != 2:
@@ -119,7 +120,7 @@ class BaseDataArray:
             da,
             input_core_dims=[dims],
             output_core_dims=[[]],
-            kwargs={"method": method, "chain_axis": -2, "draw_axis": -1},
+            kwargs={"method": method, "circular": circular, "chain_axis": -2, "draw_axis": -1},
         )
 
     def rhat_nested(self, da, superchain_ids, sample_dims=None, method="rank"):
@@ -352,8 +353,8 @@ class BaseDataArray:
         grid_len : int, default 512
             Number of points on the KDE grid.
         **kwargs : any, optional
-            Additional keyword arguments forwarded to the array or dataarray interface.
-            See :func:`arviz_stats.base.array_stats.kde` for the full list of supported arguments.
+            Additional keyword arguments forwarded to :meth:`arviz_stats.base.array_stats.kde`.
+            See that method for supported options such as ``bw`` and ``cumulative``.
 
         Returns
         -------
@@ -621,12 +622,12 @@ class BaseDataArray:
             warnings.warn("dims are ignored if factor is auto")
         if factor == "auto":
             factor = self.thin_factor(da)
-            sample_dims = "draw"
+            sample_dims = rcParams["data.sample_dims"][-1]
 
         elif isinstance(factor, (float | int)):
             if sample_dims is None:
-                sample_dims = rcParams["data.sample_dims"]
-            if not isinstance(sample_dims, str):
+                sample_dims = rcParams["data.sample_dims"][-1]
+            elif not isinstance(sample_dims, str):
                 if len(sample_dims) >= 2:
                     raise ValueError("dims must be of length 1")
                 if len(sample_dims) == 1:
@@ -1191,6 +1192,80 @@ class BaseDataArray:
             circular=circular,
             random_state=random_state,
         )
+
+    def log_lik_nonfactorized(
+        self,
+        da,
+        mean,
+        cov=None,
+        prec=None,
+        chol=None,
+        lower=True,
+        df=None,
+        dims=None,
+        sample_dims=None,
+    ):
+        """Compute pointwise conditional log-likelihoods on DataArray input.
+
+        Parameters
+        ----------
+        da : DataArray
+            Observed values.
+        mean : DataArray or scalar
+            Mean of the multivariate normal or Student-t.
+        cov : DataArray, optional
+            Covariance matrix of the multivariate normal or scale matrix of the
+            multivariate Student-t.
+        prec : DataArray, optional
+            Precision matrix, the inverse of cov.
+        chol : DataArray, optional
+            Cholesky factor of cov.
+        lower : bool, default True
+            Whether chol is the lower triangular factor. If False, it is the upper one.
+        df : DataArray or scalar, optional
+            Degrees of freedom of the multivariate Student-t. If None, the distribution
+            is multivariate normal.
+        dims : list of str, optional
+            The two matrix dimensions of cov, prec or chol. Defaults to its dimensions
+            that are not in sample_dims.
+        sample_dims : list of str, optional
+            Sample dimensions. Defaults to ["chain", "draw"].
+
+        Returns
+        -------
+        log_lik : DataArray
+            Log-likelihood of each observation given all the others.
+        """
+        matrices = [matrix for matrix in (cov, prec, chol) if matrix is not None]
+        if len(matrices) != 1:
+            raise ValueError("Exactly one of `cov`, `prec` and `chol` must be provided.")
+        sample_dims = validate_dims(sample_dims)
+        if dims is None:
+            dims = [dim for dim in matrices[0].dims if dim not in sample_dims]
+        if len(dims) != 2:
+            raise ValueError(f"`dims` must contain the two matrix dimensions, got {list(dims)}")
+        obs_dims = [dim for dim in da.dims if dim in dims] or list(da.dims)
+
+        resid = da - mean
+        extra_dims = [dim for dim in resid.dims if dim not in (*da.dims, *sample_dims)]
+        if extra_dims:
+            raise ValueError(
+                f"`mean` has dimensions {extra_dims} that are neither sample dimensions "
+                f"nor dimensions of the observed data {list(da.dims)}"
+            )
+
+        return apply_ufunc(
+            self.array_class.log_lik_nonfactorized,
+            resid,
+            0,
+            cov,
+            prec,
+            chol,
+            lower,
+            df,
+            input_core_dims=[obs_dims, [], list(dims), list(dims), list(dims), [], []],
+            output_core_dims=[obs_dims],
+        ).rename(da.name)
 
     def power_scale_lw(self, da, alpha=0, dim=None, prob=None):
         """Compute log weights for power-scaling component by alpha."""

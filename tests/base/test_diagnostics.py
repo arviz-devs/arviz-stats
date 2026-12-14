@@ -13,6 +13,7 @@ azb = importorskip("arviz_base")
 pd = importorskip("pandas")
 
 from arviz_stats.base import array_stats
+from arviz_stats.base.core import _geyer_ess, _geyer_initial_sequence
 
 # For tests only, recommended value should be closer to 1.01-1.05
 # See discussion in https://github.com/stan-dev/rstan/pull/618
@@ -335,6 +336,32 @@ def test_ess_constant():
     assert array_stats.ess(np.ones((4, 100))) == 400
 
 
+def test_geyer_initial_sequence():
+    pairs = np.array([[1, 0.5, 0.7, -0.1], [1, 0, 0.2, 1], [-0.1, 2, 2, 2], [1, np.nan, 1, 1]])
+    np.testing.assert_allclose([_geyer_initial_sequence(row) for row in pairs], [2, 1, 0, 1])
+    assert _geyer_initial_sequence(np.array([])) == 0
+
+
+@pytest.mark.parametrize(
+    ("rho", "expected"),
+    [
+        ([1, 0.6, 0.4, 0.5, 0.5, 0.5, -0.4, -0.9, 0, 0], 5.8),
+        ([1, 0.6, 0.3, -0.8, 0, 0, 0, 0, 0, 0], 2.5),
+        ([1, -1.2, 0, 0, 0, 0, 0, 0, 0, 0], 0),
+        ([1, 0.6, 0.4, 0.5], 0),
+        ([1, 0.6, 0.4, 0.5, 0.5, 0.5], 2.6),
+        ([1, 0.6, 0.4, 0.5, 0.5, 0.5, 0], 4.5),
+    ],
+)
+def test_geyer_ess_truncation(rho, expected):
+    scale = (len(rho) - 1) / len(rho)
+    acov = (1 - scale * (1 - np.array(rho)))[None, :]
+    acov[0, 0] = scale
+    tau, retained_rho = _geyer_ess(acov, 0.0)
+    np.testing.assert_allclose(tau, expected)
+    assert not np.isnan(retained_rho).any()
+
+
 def test_ess_bad_method(rng):
     ary = rng.normal(size=(4, 100))
     with pytest.raises(ValueError):
@@ -403,6 +430,47 @@ def test_mcse_array_circular(rng, mcse_method):
         mcse_hat0 = array_stats.mcse(ary0, method=mcse_method, circular=True)
         mcse_hat1 = array_stats.mcse(ary1, method=mcse_method, circular=False)
     np.testing.assert_allclose(mcse_hat0, mcse_hat1, rtol=0, atol=1e-3)
+
+
+def test_mcse_array_circular_2pi_shifts(rng):
+    ary = rng.vonmises(mu=0.5, kappa=50, size=(4, 1000))
+    shifted = ary + 2 * np.pi * np.arange(4)[:, None]
+    for method in ("mean", "median"):
+        mcse_hat0 = array_stats.mcse(ary, method=method, circular=True)
+        mcse_hat1 = array_stats.mcse(shifted, method=method, circular=True)
+        np.testing.assert_allclose(mcse_hat0, mcse_hat1, rtol=1e-6)
+
+
+def test_rhat_circular_2pi_shifts(rng):
+    ary = rng.vonmises(mu=np.pi - 0.1, kappa=50, size=(4, 1000))
+    shifted = ary + 2 * np.pi * np.array([0, 1, -1, 2])[:, None]
+    assert array_stats.rhat(shifted) > 1.5
+    assert array_stats.rhat(shifted, circular=True) < GOOD_RHAT
+
+
+def test_rhat_circular_different_directions(rng):
+    ary = rng.vonmises(mu=0, kappa=50, size=(4, 1000))
+    ary[2:] += np.pi / 2
+    assert array_stats.rhat(ary, circular=True) > 1.5
+
+
+def test_rhat_circular_antipodal_chains(rng):
+    ary = rng.vonmises(mu=0, kappa=50, size=(4, 1000))
+    ary[2:] = np.angle(np.exp(1j * (ary[2:] + np.pi)))
+    assert array_stats.rhat(ary, circular=True) > 1.5
+
+
+@pytest.mark.parametrize("method", ("bulk", "tail"))
+def test_ess_circular_2pi_shifts(rng, method):
+    ary = rng.vonmises(mu=np.pi - 0.1, kappa=50, size=(4, 1000))
+    shifted = ary + 2 * np.pi * np.array([0, 1, -1, 2])[:, None]
+    centred = np.angle(np.exp(1j * (ary - np.pi + 0.1)))
+    prob = 0.05 if method == "tail" else None
+    np.testing.assert_allclose(
+        array_stats.ess(shifted, method=method, prob=prob, circular=True),
+        array_stats.ess(centred, method=method, prob=prob),
+        rtol=0.01,
+    )
 
 
 def test_mcse_ndarray_axis(rng):
@@ -640,3 +708,24 @@ def test_pareto_pit_avoid_boundary_values():
     assert not np.any(pit == 0.5)
     assert not np.any(pit == 0.0)
     assert not np.any(pit == 1.0)
+
+
+def test_ess_sd_scale_invariance():
+    rng = np.random.default_rng(0)
+    base = 1.0 + 0.3 * rng.normal(size=(4, 500))
+    small = base * 1e-9
+
+    ess_base = array_stats.ess(base, method="sd", chain_axis=0, draw_axis=1)
+    ess_small = array_stats.ess(small, method="sd", chain_axis=0, draw_axis=1)
+    np.testing.assert_allclose(ess_small, ess_base)
+
+
+def test_psislw_nearly_constant_log_weights():
+    log_lik = -1e-14 * (np.arange(1000) / 999) ** 2
+    _, khat = array_stats.psislw(log_lik)
+    np.testing.assert_allclose(khat, -0.7934223733477693, rtol=1e-9)
+
+
+def test_pgeneralized_pareto_upper_tail_precision():
+    log_p = array_stats.pgeneralized_pareto(1e9, k=0.5, lower_tail=False, log_p=True)
+    np.testing.assert_allclose(log_p, -40.060237316772934, rtol=1e-12)

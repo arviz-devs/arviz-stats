@@ -51,6 +51,7 @@ def test_loo_subsample(centered_eight_with_sigma, pointwise, method):
     assert isinstance(loo_sub.p, float)
     assert isinstance(loo_sub.subsampling_se, float) and loo_sub.subsampling_se >= 0
     assert loo_sub.n_data_points == centered_eight_with_sigma.observed_data.obs.size
+    np.testing.assert_array_equal(loo_sub.observed, centered_eight_with_sigma.observed_data["obs"])
 
     assert -35 < loo_sub.elpd < -29
     assert 0 < loo_sub.p < 5
@@ -161,6 +162,9 @@ def test_update_loo_subsample(centered_eight_with_sigma):
     )
 
     assert updated_loo.subsample_size == 6
+    np.testing.assert_array_equal(
+        updated_loo.observed, centered_eight_with_sigma.observed_data["obs"]
+    )
     assert updated_loo.subsampling_se <= initial_loo.subsampling_se
     assert np.sum(~np.isnan(updated_loo.elpd_i.values)) == 6
     assert np.sum(~np.isnan(updated_loo.pareto_k.values)) == 6
@@ -185,6 +189,36 @@ def test_loo_subsample_thin_parameter(centered_eight_with_sigma, thin):
 
     if thin is not None:
         assert result.thin_factor == thin
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+def test_loo_subsample_thin_r_eff(centered_eight):
+    thinned = centered_eight.isel(draw=slice(None, None, 5), missing_dims="ignore")
+    expected = loo_subsample(thinned, observations=8, var_name="obs", pointwise=True)
+
+    result = loo_subsample(centered_eight, observations=8, var_name="obs", thin=5, pointwise=True)
+
+    assert_allclose(result.pareto_k, expected.pareto_k)
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+def test_update_subsample_thin_r_eff(centered_eight):
+    thinned = centered_eight.isel(draw=slice(None, None, 5), missing_dims="ignore")
+    expected = update_subsample(
+        loo_subsample(thinned, observations=4, var_name="obs", pointwise=True),
+        thinned,
+        observations=4,
+        var_name="obs",
+    )
+
+    result = update_subsample(
+        loo_subsample(centered_eight, observations=4, var_name="obs", thin=5, pointwise=True),
+        centered_eight,
+        observations=4,
+        var_name="obs",
+    )
+
+    assert_allclose(result.pareto_k, expected.pareto_k)
 
 
 def test_loo_subsample_validation_errors(centered_eight_with_sigma):
@@ -614,6 +648,36 @@ def test_update_subsample_multidim_obs():
     initial = loo_subsample(idata, observations=np.array([0, 4]), pointwise=True, var_name="y")
     updated = update_subsample(initial, idata, observations=np.array([1, 5]), var_name="y")
     expected = loo_subsample(idata, observations=np.array([0, 1, 4, 5]), var_name="y")
+
+    assert_allclose(updated.elpd, expected.elpd)
+    assert_allclose(updated.se, expected.se)
+    assert_allclose(updated.subsampling_se, expected.subsampling_se)
+
+
+def test_update_subsample_reuses_approximation(centered_eight_with_sigma):
+    log_jacobian = -np.log1p(np.abs(centered_eight_with_sigma.observed_data["obs"]))
+    initial = loo_subsample(
+        centered_eight_with_sigma,
+        observations=np.array([0, 3]),
+        var_name="obs",
+        pointwise=True,
+        method="plpd",
+        log_lik_fn=log_lik_fn_subsample,
+        param_names=["theta"],
+        log_jacobian=log_jacobian,
+    )
+    updated = update_subsample(
+        initial, centered_eight_with_sigma, observations=np.array([1, 5]), var_name="obs"
+    )
+    expected = loo_subsample(
+        centered_eight_with_sigma,
+        observations=np.array([0, 1, 3, 5]),
+        var_name="obs",
+        method="plpd",
+        log_lik_fn=log_lik_fn_subsample,
+        param_names=["theta"],
+        log_jacobian=log_jacobian,
+    )
 
     assert_allclose(updated.elpd, expected.elpd)
     assert_allclose(updated.se, expected.se)

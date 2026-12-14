@@ -44,7 +44,15 @@ __all__ = [
 
 LooInputs = namedtuple(
     "LooInputs",
-    ["log_likelihood", "var_name", "sample_dims", "obs_dims", "n_samples", "n_data_points"],
+    [
+        "log_likelihood",
+        "var_name",
+        "sample_dims",
+        "obs_dims",
+        "n_samples",
+        "n_data_points",
+        "observed",
+    ],
 )
 
 SubsampleData = namedtuple(
@@ -83,6 +91,7 @@ def _compute_loo_results(
     approx_posterior=False,
     return_pointwise=False,
     log_jacobian=None,
+    observed=None,
 ):
     """Compute PSIS-LOO-CV results."""
     if isinstance(log_likelihood, xr.Dataset):
@@ -157,6 +166,8 @@ def _compute_loo_results(
         pareto_k=pareto_k if pointwise else None,
         approx_posterior=approx_posterior,
         log_weights=log_weights,
+        log_jacobian=log_jacobian,
+        observed=observed,
     )
 
 
@@ -172,6 +183,7 @@ def _prepare_loo_inputs(data, var_name, thin_factor=None, log_lik_fn=None):
         log_likelihood = get_log_likelihood(data, var_name=var_name)
         if var_name is None and log_likelihood.name is not None:
             var_name = log_likelihood.name
+        observed = data.get("observed_data", {}).get(var_name)
 
         if thin_factor is not None:
             from arviz_stats.manipulation import thin
@@ -217,6 +229,7 @@ def _prepare_loo_inputs(data, var_name, thin_factor=None, log_lik_fn=None):
         obs_dims,
         n_samples,
         n_data_points,
+        observed,
     )
 
 
@@ -348,7 +361,7 @@ def _shift_and_scale(upars, lwi):
     var_original = np.var(upars_values, axis=0, ddof=1)
 
     scaling_vec = np.ones_like(mean_original)
-    valid_mask = (var_original > 1e-9) & (mii > 1e-9)
+    valid_mask = (var_original > 0) & (mii > 0)
     scaling_vec[valid_mask] = np.sqrt(mii[valid_mask] / var_original[valid_mask])
 
     upars_new_values = upars_values - mean_original[None, :]
@@ -612,7 +625,9 @@ def _prepare_update_subsample(
         if len(overlap) > 0:
             raise ValueError(f"New indices {overlap} overlap with existing indices.")
 
-    if method == "lpd":
+    if method is None:
+        lpd_approx_all = None
+    elif method == "lpd":
         if log_lik_fn is None and model is None:
             lpd_approx_all = logsumexp(
                 log_likelihood, dims=loo_inputs.sample_dims, b=1 / loo_inputs.n_samples
@@ -1013,10 +1028,12 @@ def _generate_subsample_indices(n_data_points, observations, seed):
     return indices, subsample_size
 
 
-def _get_r_eff(data, n_samples):
+def _get_r_eff(data, n_samples, draw=None):
     if not hasattr(data, "posterior"):
         raise TypeError("Must be able to extract a posterior group from data.")
     posterior = data.posterior
+    if draw is not None:
+        posterior = posterior.sel(draw=draw)
     n_chains = len(posterior.chain)
     if n_chains == 1:
         reff = 1.0
@@ -1384,9 +1401,7 @@ def _validate_log_lik_fn_result(log_likelihood, sample_dims, obs_dims, observed)
 def _var_name_custom_ll(data, var_name):
     """Get variable name from observed data for custom log-likelihood."""
     if not hasattr(data, "observed_data"):
-        raise ValueError(
-            "Must be able to extract an `observed_data` group from data when using `log_lik_fn`."
-        )
+        raise ValueError("Must be able to extract an `observed_data` group from data.")
 
     if var_name is not None:
         if var_name not in data.observed_data:

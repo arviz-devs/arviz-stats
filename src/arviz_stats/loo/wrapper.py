@@ -1,6 +1,8 @@
 # pylint: disable=too-many-instance-attributes,too-many-arguments,too-many-public-methods
 """Base class for sampling wrappers."""
 
+import warnings
+
 from arviz_base import convert_to_datatree
 from xarray import apply_ufunc
 
@@ -21,16 +23,14 @@ class SamplingWrapper:
     log_lik_fun : callable, optional
         For simple cases where the pointwise log likelihood is a Python function, this
         function will be used to calculate the log likelihood. Otherwise,
-        ``point_log_likelihood`` method must be implemented. It's callback must be
+        ``log_likelihood__i`` method must be implemented. Its callback must be
         ``log_lik_fun(*args, **log_lik_kwargs)`` and will be called using
-        :func:`wrap_xarray_ufunc` or :func:`xarray:xarray.apply_ufunc` depending
-        on the value of `is_ufunc`.
+        :func:`xarray:xarray.apply_ufunc`.
 
         For more details on ``args`` or ``log_lik_kwargs`` see the notes and
         parameters ``posterior_vars`` and ``log_lik_kwargs``.
-    is_ufunc : bool, default True
-        If True, call ``log_lik_fun`` using :func:`xarray:xarray.apply_ufunc` otherwise
-        use :func:`wrap_xarray_ufunc`.
+    is_ufunc : bool, optional
+        Deprecated. Unused parameter retained for backwards compatibility.
     posterior_vars : list of str, optional
         List of variable names to unpack as ``args`` for ``log_lik_fun``. Each string in
         the list will be used to retrieve a DataArray from the Dataset in the posterior
@@ -43,7 +43,7 @@ class SamplingWrapper:
     log_lik_kwargs : dict, optional
         Keyword arguments passed to ``log_lik_fun``.
     apply_ufunc_kwargs : dict, optional
-        Passed to :func:`xarray:xarray.apply_ufunc` or :func:`wrap_xarray_ufunc`.
+        Passed to :func:`xarray:xarray.apply_ufunc`.
     """
 
     def __init__(
@@ -51,7 +51,7 @@ class SamplingWrapper:
         model,
         idata_orig=None,
         log_lik_fun=None,
-        is_ufunc=True,
+        is_ufunc=None,
         posterior_vars=None,
         sample_kwargs=None,
         idata_kwargs=None,
@@ -65,12 +65,22 @@ class SamplingWrapper:
         else:
             self.idata_orig = idata_orig
 
+        if is_ufunc is not None:
+            warnings.warn(
+                "`is_ufunc` is deprecated and has no effect; it will be removed in a future "
+                "release.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+
         if log_lik_fun is None or callable(log_lik_fun):
+            if log_lik_fun is not None and posterior_vars is None:
+                raise ValueError("`posterior_vars` must be provided when `log_lik_fun` is set")
             self.log_lik_fun = log_lik_fun
             self.is_ufunc = is_ufunc
             self.posterior_vars = posterior_vars
         else:
-            raise TypeError("log_like_fun must be a callable object or None")
+            raise TypeError("log_lik_fun must be a callable object or None")
 
         self.sample_kwargs = {} if sample_kwargs is None else sample_kwargs
         self.idata_kwargs = {} if idata_kwargs is None else idata_kwargs
@@ -159,7 +169,7 @@ class SamplingWrapper:
         """
         if self.log_lik_fun is None:
             raise NotImplementedError(
-                "When `log_like_fun` is not set during class initialization "
+                "When `log_lik_fun` is not set during class initialization "
                 "log_likelihood__i method must be overwritten"
             )
         posterior = idata__i.posterior
@@ -175,6 +185,57 @@ class SamplingWrapper:
             **self.apply_ufunc_kwargs,
         )
         return log_lik_idx
+
+    def posterior_predictive__i(self, excluded_obs, idata__i):
+        r"""Get posterior predictive draws :math:`\tilde{y}_i \sim p_{post(-i)}(\tilde{y}_i)`.
+
+        Draw predictions for the observations contained in ``excluded_obs`` from a fit of
+        the model that excludes them, the results of which are stored in ``idata__i``.
+        Sample-based scoring rules such as those in :func:`lfo_score` are computed from
+        these draws.
+
+        **Not implemented**: This method is optional. It must be implemented by
+        SamplingWrapper subclasses that are used with functions requiring predictive draws.
+        It is documented here to show its format and call signature.
+
+        Parameters
+        ----------
+        excluded_obs
+            Observations for which to draw predictions. The second item from the tuple
+            returned by `sel_observations` is passed as this argument.
+        idata__i : DataTree or InferenceData
+            Inference results of a fit that excludes ``excluded_obs``. The result of
+            `get_inference_data` is used as this argument. The fit may also exclude some
+            observations just before ``excluded_obs``. :func:`lfo_score` does this with
+            ``method="approx"``, where it reuses the most recent refit and accounts for
+            the newer observations with importance weights.
+
+        Returns
+        -------
+        posterior_predictive : DataArray
+            Predictive draws for ``excluded_obs`` at each of the posterior samples stored in
+            ``idata__i``. The returned array must keep the time dimension with one entry
+            per excluded observation, in the same order as the requested indices. All other
+            dimensions (e.g. ``chain`` and ``draw``) are treated as sample dimensions and
+            must match those returned by ``log_likelihood__i``. :func:`lfo_score` supports at
+            most two sample dimensions. The draw at each sample position must come from the
+            posterior sample at the same position, because importance weights are applied
+            draw by draw.
+
+        Notes
+        -----
+        When several consecutive observations are excluded and the likelihood depends on
+        lagged values of the response, as in autoregressive models, the draws for each
+        observation should condition on simulated draws of the earlier excluded
+        observations rather than on their observed values. The returned draws are then
+        forecast trajectories that carry predictive uncertainty across the whole block.
+        Lagged values from before the block should be read from the observed data, for
+        example ``idata_orig``, rather than from the data the fit was trained on. The two
+        differ when the fit excludes observations just before the block.
+        """
+        raise NotImplementedError(
+            "posterior_predictive__i method must be implemented for each subclass"
+        )
 
     def check_implemented_methods(self, methods):
         """Check that all methods listed are implemented.
@@ -197,6 +258,7 @@ class SamplingWrapper:
             "sample",
             "get_inference_data",
             "log_likelihood__i",
+            "posterior_predictive__i",
         )
         bad_methods = [method for method in methods if method not in supported_methods]
         if bad_methods:
@@ -207,6 +269,8 @@ class SamplingWrapper:
 
         not_implemented = []
         for method_name in methods:
+            if method_name == "log_likelihood__i" and self.log_lik_fun is not None:
+                continue
             instance_method = getattr(self.__class__, method_name)
             base_class_method = getattr(SamplingWrapper, method_name)
             if instance_method == base_class_method:

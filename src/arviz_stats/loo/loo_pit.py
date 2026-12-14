@@ -31,12 +31,14 @@ def loo_pit(
         Names of the variables to be used to compute the LOO-PIT values. If None, all
         variables are used. The function assumes that the observed and log_likelihood
         variables share the same names.
-    log_weights : Dataset, optional
-        Pre-computed smoothed log weights from PSIS. Must be a Dataset with variables
-        matching var_names. Must be provided together with pareto_k.
-    pareto_k : Dataset, optional
-        Pre-computed Pareto k-hat diagnostic values. Must be a Dataset with variables
-        matching var_names. Must be provided together with log_weights.
+    log_weights : DataArray or Dataset, optional
+        Pre-computed smoothed log weights from PSIS. A Dataset must have variables matching
+        var_names, and a DataArray can be used when there is a single variable. Must be
+        provided together with pareto_k.
+    pareto_k : DataArray or Dataset, optional
+        Pre-computed Pareto k-hat diagnostic values. A Dataset must have variables matching
+        var_names, and a DataArray can be used when there is a single variable. Must be
+        provided together with log_weights.
     random_state : int or Generator, optional
         Random seed or numpy Generator for tie-breaking randomization in discrete data.
         If None, uses seed 214 for reproducibility.
@@ -86,10 +88,18 @@ def loo_pit(
     """
     data = convert_to_datatree(data)
 
+    if (log_weights is None) != (pareto_k is None):
+        raise ValueError("log_weights and pareto_k must be provided together.")
+
     if var_names is None:
         var_names = list(data.observed_data.data_vars.keys())
     elif isinstance(var_names, str):
         var_names = [var_names]
+
+    if isinstance(log_weights, xr.DataArray):
+        log_weights = log_weights.to_dataset(name=var_names[0])
+    if isinstance(pareto_k, xr.DataArray):
+        pareto_k = pareto_k.to_dataset(name=var_names[0])
 
     sample_dims = ["chain", "draw"]
     log_likelihood = get_log_likelihood_dataset(data, var_names=var_names)
@@ -119,7 +129,7 @@ def loo_pit(
         pred = posterior_predictive[var]
         obs = observed_data[var]
 
-        if log_weights is not None and pareto_k is not None:
+        if log_weights is not None:
             pit_values, _ = pred.azstats.loo_pit(
                 y_obs=obs,
                 log_weights=log_weights[var],

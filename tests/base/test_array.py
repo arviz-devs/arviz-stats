@@ -279,7 +279,7 @@ class TestParetoFunctions:
     def test_pareto_min_ss(self, array_stats):
         rng = np.random.default_rng(42)
         ary = rng.normal(size=(4, 100))
-        result = array_stats.pareto_min_ss(ary, prob=0.89)
+        result = array_stats.pareto_min_ss(ary, prob=0.05)
         assert result.shape == ()
         assert result > 0
 
@@ -300,13 +300,13 @@ class TestParetoFunctions:
     def test_pareto_khat(self, array_stats):
         rng = np.random.default_rng(42)
         ary = rng.normal(size=(4, 100))
-        result = array_stats.pareto_khat(ary, prob=0.89)
+        result = array_stats.pareto_khat(ary, prob=0.05)
         assert result.shape == ()
 
     def test_pareto_min_ss_chain_draw_axis(self, array_stats):
         rng = np.random.default_rng(42)
         ary = rng.normal(size=(5, 4, 10, 100))
-        result = array_stats.pareto_min_ss(ary, chain_axis=1, draw_axis=3, prob=0.89)
+        result = array_stats.pareto_min_ss(ary, chain_axis=1, draw_axis=3, prob=0.05)
         assert result.shape == (5, 10)
         assert result.min() > 0
 
@@ -328,22 +328,22 @@ class TestParetoFunctions:
     def test_pareto_khat_chain_draw_axis(self, array_stats):
         rng = np.random.default_rng(42)
         ary = rng.normal(size=(5, 4, 10, 100))
-        result = array_stats.pareto_khat(ary, chain_axis=1, draw_axis=3, prob=0.89)
+        result = array_stats.pareto_khat(ary, chain_axis=1, draw_axis=3, prob=0.05)
         assert result.shape == (5, 10)
 
     @pytest.mark.parametrize("tail", ["both", "left"])
     def test_pareto_khat_unsigned_int(self, array_stats, tail):
         rng = np.random.default_rng(3)
         ary = np.clip(np.round(200 - rng.pareto(1.5, size=(4, 500)) * 10), 0, None)
-        expected = array_stats.pareto_khat(ary.astype(np.int64), tail=tail, prob=0.89)
-        result = array_stats.pareto_khat(ary.astype(np.uint8), tail=tail, prob=0.89)
+        expected = array_stats.pareto_khat(ary.astype(np.int64), tail=tail, prob=0.05)
+        result = array_stats.pareto_khat(ary.astype(np.uint8), tail=tail, prob=0.05)
         assert_allclose(result, expected)
 
 
 class TestPowerScale:
     def test_power_scale_lw(self, array_stats, rng):
         ary = rng.normal(size=(100,))
-        result, khat = array_stats.power_scale_lw(ary, alpha=0.5, prob=0.89)
+        result, khat = array_stats.power_scale_lw(ary, alpha=0.5, prob=0.05)
         assert result.shape == (100,)
         assert khat.shape == ()
 
@@ -351,7 +351,7 @@ class TestPowerScale:
     @pytest.mark.filterwarnings("ignore:Number of tail draws cannot be less than 5:UserWarning")
     def test_power_scale_lw_axis(self, array_stats, rng, axis):
         ary = rng.normal(size=(10, 20, 30))
-        result, _ = array_stats.power_scale_lw(ary, alpha=0.5, axis=axis, prob=0.89)
+        result, _ = array_stats.power_scale_lw(ary, alpha=0.5, axis=axis, prob=0.05)
         assert result.ndim == ary.ndim
         expected_shape = {
             0: (20, 30, 10),
@@ -364,7 +364,7 @@ class TestPowerScale:
     @pytest.mark.filterwarnings("ignore:Number of tail draws cannot be less than 5:UserWarning")
     def test_power_scale_lw_axis_list(self, array_stats, rng):
         ary = rng.normal(size=(10, 20, 30, 40))
-        result, _ = array_stats.power_scale_lw(ary, alpha=0.5, axis=[1, 3], prob=0.89)
+        result, _ = array_stats.power_scale_lw(ary, alpha=0.5, axis=[1, 3], prob=0.05)
         assert result.ndim == ary.ndim
         assert result.shape == (10, 30, 20, 40)
 
@@ -484,6 +484,13 @@ class TestBinning:
         values, expected = np.unique(ary, return_counts=True)
         assert_array_equal(edges[:-1], values)
         assert_array_equal(counts, expected)
+
+    @pytest.mark.parametrize("dtype, high", [(bool, 2), (np.uint8, 2), (np.uint8, 7)])
+    def test_histogram_bool_and_unsigned(self, array_stats, rng, dtype, high):
+        ary = rng.integers(0, high, size=1000).astype(dtype)
+        counts, edges = array_stats.histogram(ary, density=False)
+        assert_array_equal(edges, np.arange(high + 1))
+        assert_array_equal(counts, np.bincount(ary.astype(int)))
 
     def test_histogram_density(self, array_stats, rng):
         ary = rng.normal(size=(1000,))
@@ -688,14 +695,14 @@ class TestThinning:
     def test_thin_factor_basic(self, array_stats):
         rng = np.random.default_rng(42)
         ary = rng.normal(size=(4, 100))
-        factor = array_stats.thin_factor(ary, prob=0.89)
+        factor = array_stats.thin_factor(ary, prob=0.05)
         assert isinstance(factor, int)
         assert factor >= 1
 
     def test_thin_factor_target_ess(self, array_stats):
         rng = np.random.default_rng(42)
         ary = rng.normal(size=(4, 1000))
-        factor = array_stats.thin_factor(ary, target_ess=100, prob=0.89)
+        factor = array_stats.thin_factor(ary, target_ess=100, prob=0.05)
         assert isinstance(factor, int)
         assert factor >= 1
 
@@ -703,19 +710,19 @@ class TestThinning:
     def test_thin_factor_reduce_func(self, array_stats, reduce_func):
         rng = np.random.default_rng(42)
         ary = rng.normal(size=(4, 100))
-        factor = array_stats.thin_factor(ary, reduce_func=reduce_func, prob=0.89)
+        factor = array_stats.thin_factor(ary, reduce_func=reduce_func, prob=0.05)
         assert isinstance(factor, int)
         assert factor >= 1
 
     def test_thin_factor_invalid_reduce_func(self, array_stats):
         ary = np.empty((4, 100))
         with pytest.raises(ValueError, match="not recognized"):
-            array_stats.thin_factor(ary, reduce_func="invalid", prob=0.89)
+            array_stats.thin_factor(ary, reduce_func="invalid", prob=0.05)
 
     def test_thin_auto(self, array_stats):
         rng = np.random.default_rng(42)
         ary = rng.normal(size=(4, 1000))
-        result = array_stats.thin(ary, factor="auto", prob=0.89)
+        result = array_stats.thin(ary, factor="auto", prob=0.05)
         assert result.ndim == ary.ndim
         assert result.shape[0] == ary.shape[0]
         assert result.shape[1] <= ary.shape[1]
@@ -883,6 +890,19 @@ class TestLOO:
         assert elpd_i.shape == ()
         assert pareto_k.shape == ()
         assert p_loo_i.shape == ()
+
+    def test_loo_chain_axis_none_log_weights(self, array_stats, rng):
+        ary = rng.normal(-2, 1, size=(100,))
+        log_weights = rng.normal(size=(100,))
+        expected = array_stats.loo(ary[None, :], log_weights=log_weights[None, :], pareto_k=0.3)
+
+        result = array_stats.loo(
+            ary, chain_axis=None, draw_axis=-1, log_weights=log_weights, pareto_k=0.3
+        )
+
+        for res, exp in zip(result, expected):
+            assert res.shape == ()
+            assert_allclose(res, exp)
 
     def test_loo_diff_chain_draw_axes(self, array_stats, rng):
         ary = rng.normal(-2, 1, size=(5, 4, 100))
@@ -1745,3 +1765,49 @@ class TestLooInfluence:
             array_stats.loo_influence(ary, ary, kind="mode")
         with pytest.raises(ValueError, match="probs must be provided"):
             array_stats.loo_influence(ary, ary, kind="quantile")
+
+
+class TestLogLikNonfactorized:
+    def test_normal(self, array_stats):
+        y = np.array([2.9, 0.4])
+        mean = np.array([[0.8, -0.9], [-0.9, 0.6], [-0.6, 0.4]])
+        cov = np.array(
+            [[[1.3, 0.7], [0.7, 0.5]], [[2.7, -1.4], [-1.4, 1.5]], [[1.0, 0.2], [0.2, 0.2]]]
+        )
+        log_lik = array_stats.log_lik_nonfactorized(y, mean, cov=cov)
+        assert_allclose(
+            log_lik,
+            [
+                [-0.47172139161049, 0.0121881770570726],
+                [-5.77001927210705, -2.81538519891525],
+                [-8.46361675754757, -1.53389780133052],
+            ],
+        )
+        log_lik_prec = array_stats.log_lik_nonfactorized(y, mean, prec=np.linalg.inv(cov))
+        assert_allclose(log_lik_prec, log_lik)
+        chol = np.linalg.cholesky(cov)
+        log_lik_chol = array_stats.log_lik_nonfactorized(y, mean, chol=chol)
+        assert_allclose(log_lik_chol, log_lik)
+        log_lik_upper = array_stats.log_lik_nonfactorized(
+            y, mean, chol=np.swapaxes(chol, -1, -2), lower=False
+        )
+        assert_allclose(log_lik_upper, log_lik)
+
+    def test_student_t(self, array_stats):
+        y = np.array([2.9, 0.4, -1.2])
+        mean = np.array([0.8, -0.9, 0.3])
+        cov = np.array([[1.3, 0.7, 0.2], [0.7, 0.9, -0.3], [0.2, -0.3, 1.1]])
+        log_lik = array_stats.log_lik_nonfactorized(y, mean, cov=cov, df=np.array([4.5, 30.0]))
+        assert_allclose(
+            log_lik,
+            [
+                [-2.42358772369298, -0.968051982177693, -2.38230110506879],
+                [-2.65180856138359, -0.828826193496916, -2.58419915535754],
+            ],
+        )
+
+    def test_one_matrix(self, array_stats):
+        with pytest.raises(ValueError, match="Exactly one of `cov`, `prec` and `chol`"):
+            array_stats.log_lik_nonfactorized(np.zeros(2), 0)
+        with pytest.raises(ValueError, match="Exactly one of `cov`, `prec` and `chol`"):
+            array_stats.log_lik_nonfactorized(np.zeros(2), 0, cov=np.eye(2), chol=np.eye(2))

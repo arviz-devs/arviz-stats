@@ -404,30 +404,59 @@ def test_summary_validations(rng):
 
 
 def test_build_fmt_map_and_edge_cases():
-    labels = ["a", "bb", "ccc", "d", "e"]
+    labels = ["a", "bb", "ccc", "d", "e", "f"]
     data = {
-        "mean": [111.11, 1.2345e-6, 5.4321e8, np.inf, np.nan],
-        "mcse_mean": [0.0012345, 5.432e-5, 2.1234e5, np.inf, np.nan],
-        "sd": [0.0012345, 5.432e-5, 2.1234e5, np.inf, np.nan],
-        "r_hat": [1.009, 1.011, 0.99, np.inf, np.nan],
-        "ess_bulk": [312.45, 23.32, 1011.98, np.inf, np.nan],
-        "ess_tail": [9.2345, 876.321, 999.99, np.inf, np.nan],
-        "count": [1, 2, 3, 4, 5],
+        "mean": [111.11, 1.2345e-6, 5.4321e8, np.inf, np.nan, 12345678.12],
+        "mcse_mean": [0.0012345, 5.432e-5, 2.1234e5, np.inf, np.nan, 0.01],
+        "sd": [0.0012345, 5.432e-5, 2.1234e5, np.inf, np.nan, 1.0],
+        "r_hat": [1.009, 1.011, 0.99, np.inf, np.nan, 1.001],
+        "ess_bulk": [312.45, 23.32, 1011.98, np.inf, np.nan, 10000.99],
+        "ess_tail": [9.2345, 876.321, 999.99, np.inf, np.nan, 120.5],
+        "count": [1, 2, 3, 4, 5, 6],
     }
     df = pd.DataFrame(data, index=labels)
     result = _build_fmt_map(df, round_val=2)
 
-    assert result["ess_bulk"] == {"a": "312", "bb": "23", "ccc": "1011", "d": "inf", "e": "nan"}
-    assert result["r_hat"] == {"a": "1.01", "bb": "1.01", "ccc": "0.99", "d": "inf", "e": "nan"}
-    assert result["mcse_mean"] == {"a": "0", "bb": "0", "ccc": "212340", "d": "inf", "e": "nan"}
+    assert result["ess_bulk"] == {
+        "a": "312",
+        "bb": "23",
+        "ccc": "1011",
+        "d": "inf",
+        "e": "nan",
+        "f": "10000",
+    }
+    assert result["r_hat"] == {
+        "a": "1.01",
+        "bb": "1.01",
+        "ccc": "0.99",
+        "d": "inf",
+        "e": "nan",
+        "f": "1.00",
+    }
+    assert result["mcse_mean"] == {
+        "a": "0",
+        "bb": "0",
+        "ccc": "212340",
+        "d": "inf",
+        "e": "nan",
+        "f": "0.01",
+    }
     assert result["mean"] == {
         "a": "111.11",
         "bb": "0",
-        "ccc": "5.43e+08",
+        "ccc": "5.432e+08",
         "d": "inf",
         "e": "nan",
+        "f": "12345678.12",
     }
-    assert result["sd"] == {"a": "0", "bb": "0", "ccc": "212340", "d": "inf", "e": "nan"}
+    assert result["sd"] == {
+        "a": "0",
+        "bb": "0",
+        "ccc": "212340",
+        "d": "inf",
+        "e": "nan",
+        "f": "1",
+    }
     assert result["count"] == {}
 
     df_nan_zero = pd.DataFrame(
@@ -603,3 +632,65 @@ def test_summary_data_frame_display_unhashable_values():
     assert sdf.to_string() == plain.to_string()
     assert sdf.to_html() == plain.to_html()
     assert "1.056789" in sdf.to_string()
+
+
+@pytest.mark.parametrize("kind", ["all", "all_median", "mc_diagnostics"])
+def test_summary_circ_var_names(rng, kind):
+    mu = np.pi - 0.1
+    theta = rng.vonmises(mu=mu, kappa=50, size=(4, 1000))
+    theta += 2 * np.pi * np.array([0, 1, -1, 2])[:, None]
+    ds = xr.Dataset(
+        {
+            "theta": (("chain", "draw"), theta),
+            "x": (("chain", "draw"), rng.normal(size=(4, 1000))),
+        }
+    )
+    result = summary(ds, kind=kind, circ_var_names="theta", round_to="none")
+    linear = summary(ds, kind=kind, round_to="none")
+    pd.testing.assert_series_equal(result.loc["x"], linear.loc["x"])
+    centred = np.angle(np.exp(1j * (theta - mu)))
+    reference = summary(
+        xr.Dataset({"theta": (("chain", "draw"), centred)}), kind=kind, round_to="none"
+    ).loc["theta"]
+    for col in ("ess_bulk", "ess_median", "ess_mean", "ess_tail"):
+        if col in result:
+            assert_allclose(result.loc["theta", col], reference[col], rtol=0.01)
+    for col in ("mean", "median"):
+        if col in result:
+            assert_allclose(result.loc["theta", col], mu, atol=0.01)
+    if "r_hat" in result:
+        assert result.loc["theta", "r_hat"] < 1.01
+        assert linear.loc["theta", "r_hat"] > 1.5
+
+
+@pytest.mark.parametrize("kind", ["all", "all_median", "stats", "stats_median"])
+def test_summary_circ_var_names_spread_and_bounds(rng, kind):
+    # The interval crosses the seam at pi, so its wrapped lower bound is above its upper bound.
+    theta = rng.vonmises(mu=np.pi - 0.1, kappa=50, size=(4, 1000))
+    theta += 2 * np.pi * np.array([0, 1, -1, 2])[:, None]
+    result = summary(
+        xr.Dataset({"theta": (("chain", "draw"), theta)}),
+        kind=kind,
+        circ_var_names="theta",
+        round_to="none",
+    ).loc["theta"]
+    center = np.arctan2(np.sin(theta).mean(), np.cos(theta).mean())
+    centred = np.angle(np.exp(1j * (theta - center)))
+    reference = summary(
+        xr.Dataset({"theta": (("chain", "draw"), centred)}), kind=kind, round_to="none"
+    ).loc["theta"]
+    if "sd" in result:
+        assert_allclose(result["sd"], np.sqrt(-2 * np.log(np.abs(np.exp(1j * theta).mean()))))
+    if "mad" in result:
+        assert_allclose(result["mad"], reference["mad"])
+    bounds = [col for col in result.index if col.endswith(("_lb", "_ub"))]
+    assert len(bounds) == 2
+    for col in bounds:
+        assert_allclose(result[col], np.angle(np.exp(1j * (reference[col] + center))))
+    lower, upper = sorted(bounds)
+    assert result[lower] > result[upper]
+
+
+def test_summary_circ_var_names_missing(centered_eight):
+    with pytest.raises(KeyError, match="circ_var_names"):
+        summary(centered_eight, var_names=["mu"], circ_var_names=["theta"])

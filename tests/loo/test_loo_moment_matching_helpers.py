@@ -290,10 +290,11 @@ class TestMomentMatchFunctions:
 @pytest.mark.filterwarnings("ignore::UserWarning")
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 def test_loo_moment_match_flag_pointwise_false(poisson_setup):
-    idata, model, _ = poisson_setup
+    idata, model, y_obs = poisson_setup
     result = loo(idata, pointwise=False, moment_match=True, model=model)
 
     assert result.method == "loo_moment_match"
+    np.testing.assert_array_equal(result.observed, y_obs)
     assert result.elpd_i is None
     assert result.pareto_k is None
     assert result.influence_pareto_k is None
@@ -345,3 +346,19 @@ def test_loo_moment_match_flag_no_bad_k():
     np.testing.assert_allclose(result.elpd, loo_orig.elpd)
     xr.testing.assert_allclose(result.elpd_i, loo_orig.elpd_i)
     xr.testing.assert_allclose(result.pareto_k, loo_orig.pareto_k)
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_loo_moment_match_jax_mode(roaches_pymc_setup):
+    importorskip("jax")
+    pytensor = importorskip("pytensor")
+    data, model = roaches_pymc_setup
+    loo_orig = loo(data, pointwise=True, var_name="log_lik")
+    expected = loo_moment_match(data, loo_orig, model=model, var_name="log_lik")
+
+    with pytensor.config.change_flags(mode="JAX"):
+        result = loo_moment_match(data, loo_orig, model=model, var_name="log_lik")
+
+    xr.testing.assert_allclose(result.elpd_i, expected.elpd_i)
+    xr.testing.assert_allclose(result.pareto_k, expected.pareto_k)

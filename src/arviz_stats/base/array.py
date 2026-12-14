@@ -6,8 +6,10 @@ batching as necessary.
 """
 
 import warnings
+from functools import partial
 
 import numpy as np
+from scipy.linalg import solve_triangular
 
 from arviz_stats.base.density import _DensityBase
 from arviz_stats.base.diagnostics import _DiagnosticsBase
@@ -205,7 +207,16 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
             result = result[..., ~np.array(mode_mask), :]
         return result
 
-    def ess(self, ary, chain_axis=-2, draw_axis=-1, method="bulk", relative=False, prob=None):
+    def ess(
+        self,
+        ary,
+        chain_axis=-2,
+        draw_axis=-1,
+        method="bulk",
+        relative=False,
+        prob=None,
+        circular=False,
+    ):
         """Compute of ess on array-like inputs.
 
         See docstring of :func:`arviz_stats.ess` for full description of computation
@@ -221,6 +232,7 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         prob : float or (float, float), default None
             When using the array interface, `prob` is a required argument for
             the "tail", "quantile" (as float) and "local" (as tuple) methods.
+        circular : bool, default False
         """
         method = method.lower()
         # fmt: off
@@ -234,13 +246,15 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         ary, chain_axis, draw_axis = process_chain_none(ary, chain_axis, draw_axis)
         ary, _ = process_ary_axes(ary, [chain_axis, draw_axis])
         ess_func = getattr(self, f"_ess_{method}")
+        if circular:
+            ess_func = partial(self._circular, func=ess_func)
         func_kwargs = {"relative": relative}
         if prob is not None:
             func_kwargs["prob"] = prob
         ess_array = make_ufunc(ess_func, n_output=1, n_input=1, n_dims=2, ravel=False)
         return ess_array(ary, **func_kwargs)
 
-    def rhat(self, ary, chain_axis=-2, draw_axis=-1, method="rank"):
+    def rhat(self, ary, chain_axis=-2, draw_axis=-1, method="rank", circular=False):
         """Compute of rhat on array-like inputs.
 
         See docstring of :func:`arviz_stats.rhat` for full description of computation
@@ -252,6 +266,7 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         chain_axis : int, default -2
         draw_axis : int, default -1
         method : str, default "rank"
+        circular : bool, default False
         """
         method = method.lower()
         valid_methods = {"rank", "folded", "z_scale", "split", "identity"}
@@ -260,6 +275,8 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         ary, chain_axis, draw_axis = process_chain_none(ary, chain_axis, draw_axis)
         ary, _ = process_ary_axes(ary, [chain_axis, draw_axis])
         rhat_func = getattr(self, f"_rhat_{method}")
+        if circular:
+            rhat_func = partial(self._circular, func=rhat_func)
         rhat_array = make_ufunc(rhat_func, n_output=1, n_input=1, n_dims=2, ravel=False)
         return rhat_array(ary)
 
@@ -333,8 +350,6 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         draw_axis : int, default -1
         prob : float
             Probability for the tail ESS used to compute the relative efficiency.
-        prob : float
-            Probability for the tail ESS used to compute the relative efficiency.
             A float ``p`` uses the ``p`` and ``1 - p`` quantiles. Required argument.
         """
         ary, chain_axis, draw_axis = process_chain_none(ary, chain_axis, draw_axis)
@@ -403,6 +418,7 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         log_weights : bool
         prob : float, optional
             Probability for the tail ESS used to compute `r_eff`.
+            A float ``p`` uses the ``p`` and ``1 - p`` quantiles.
             Required when `r_eff` is not given.
         """
         ary, chain_axis, draw_axis = process_chain_none(ary, chain_axis, draw_axis)
@@ -426,7 +442,7 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         axis : int, sequence of int or None, default -1
         prob : float
             Probability for the tail ESS used to compute the relative efficiency.
-            Required argument.
+            A float ``p`` uses the ``p`` and ``1 - p`` quantiles. Required argument.
         """
         ary, axes = process_ary_axes(ary, axis)
         sample_shape = tuple(ary.shape[i] for i in axes)
@@ -452,9 +468,9 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         chain_axis : int, default -2
         draw_axis : int, default -1
         """
-        ary, chain_axis, draw_axis = process_chain_none(ary, chain_axis, draw_axis)
-        lower_w, _, _ = process_chain_none(lower_w, chain_axis, draw_axis)
-        upper_w, _, _ = process_chain_none(upper_w, chain_axis, draw_axis)
+        ary, lower_w, upper_w, chain_axis, draw_axis = process_chain_none_multi(
+            ary, lower_w, upper_w, chain_axis=chain_axis, draw_axis=draw_axis
+        )
         ary, _ = process_ary_axes(ary, [chain_axis, draw_axis])
         lower_w, _ = process_ary_axes(lower_w, [chain_axis, draw_axis])
         upper_w, _ = process_ary_axes(upper_w, [chain_axis, draw_axis])
@@ -464,7 +480,10 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         return pss_array(ary, lower_w, upper_w, lower_alpha=lower_alpha, upper_alpha=upper_alpha)
 
     def compute_ranks(self, ary, axis=-1, relative=False):
-        """Compute ranks of MCMC samples.
+        """Compute unique ranks of MCMC samples.
+
+        Equal values are assigned randomly ordered ranks using a fixed seed,
+        so repeated calls with the same input give the same result.
 
         Parameters
         ----------
@@ -1135,7 +1154,8 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         chain_axis : int, default -2
         draw_axis : int, default -1
         prob : float
-            Probability for the tail ESS. Required argument.
+            Probability for the tail ESS.
+            A float ``p`` uses the ``p`` and ``1 - p`` quantiles. Required argument.
 
         Returns
         -------
@@ -1187,7 +1207,9 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         chain_axis : int, default -2
         draw_axis : int, default -1
         prob : float, optional
-            Probability for the tail ESS. Required when `factor` is "auto".
+            Probability for the tail ESS.
+            A float ``p`` uses the ``p`` and ``1 - p`` quantiles.
+            Required when `factor` is "auto".
 
         Returns
         -------
@@ -1469,7 +1491,12 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         p_loo_i : array-like
             Pointwise effective number of parameters.
         """
-        ary, chain_axis, draw_axis = process_chain_none(ary, chain_axis, draw_axis)
+        if log_weights is None:
+            ary, chain_axis, draw_axis = process_chain_none(ary, chain_axis, draw_axis)
+        else:
+            ary, log_weights, chain_axis, draw_axis = process_chain_none_multi(
+                ary, log_weights, chain_axis=chain_axis, draw_axis=draw_axis
+            )
         ary, axes = process_ary_axes(ary, [chain_axis, draw_axis])
 
         if log_weights is not None:
@@ -1876,6 +1903,43 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
             circular=circular,
             random_state=random_state,
         )
+
+    def log_lik_nonfactorized(self, y, mean, cov=None, prec=None, chol=None, lower=True, df=None):
+        """Compute pointwise conditional log-likelihoods of a multivariate normal or Student-t.
+
+        Parameters
+        ----------
+        y : array-like
+            Observed values, with the observations along the last axis.
+        mean : array-like
+            Mean of the distribution. Must broadcast against y.
+        cov : array-like, optional
+            Covariance matrix of the multivariate normal or scale matrix of the
+            multivariate Student-t, along the last two axes.
+        prec : array-like, optional
+            Precision matrix, the inverse of cov, along the last two axes.
+        chol : array-like, optional
+            Cholesky factor of cov, along the last two axes.
+        lower : bool, default True
+            Whether chol is the lower triangular factor. If False, it is the upper one.
+        df : array-like, optional
+            Degrees of freedom of the multivariate Student-t. If None, the distribution
+            is multivariate normal.
+
+        Returns
+        -------
+        log_lik : array-like
+            Log-likelihood of each observation given all the others.
+        """
+        if sum(matrix is not None for matrix in (cov, prec, chol)) != 1:
+            raise ValueError("Exactly one of `cov`, `prec` and `chol` must be provided.")
+        if cov is not None:
+            prec = np.linalg.inv(cov)
+        elif chol is not None:
+            chol_inv = solve_triangular(chol, np.eye(np.shape(chol)[-1]), lower=lower)
+            prec = chol_inv.mT @ chol_inv if lower else chol_inv @ chol_inv.mT
+
+        return self._log_lik_nonfactorized(np.asarray(y) - mean, np.asarray(prec), df)
 
     def srs_estimator(self, y_sample, n_data_points):
         """Compute simple random sampling estimate for subsampled LOO.

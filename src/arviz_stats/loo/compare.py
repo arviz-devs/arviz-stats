@@ -5,6 +5,7 @@ from copy import deepcopy
 
 import numpy as np
 import pandas as pd
+import xarray as xr
 from arviz_base import rcParams
 from scipy.optimize import Bounds, LinearConstraint, minimize
 from scipy.stats import dirichlet, norm
@@ -32,6 +33,9 @@ def compare(
     Precomputed pointwise LFO-CV results can also be compared, but only with other LFO-CV
     results that use the same ``forecast_horizon`` and ``min_observations``. Raw model data
     are evaluated with PSIS-LOO-CV and therefore cannot be mixed with LFO-CV results.
+
+    All models should be fit to the same observations. A warning is raised when the observed
+    values stored with the results differ between models or are stored for only some of them.
 
     If more than 11 models are compared, a diagnostic check for selection bias
     is performed [4]_. If detected, avoid LOO-based selection and use model averaging/stacking
@@ -122,6 +126,8 @@ def compare(
           If ``K k_psis > threshold`` is shown, there may be significant bias in ELPD differences
           favoring models with a large number of high Pareto k values.
           The ``threshold`` is the ``good_k`` attribute in the input ELPD results.
+          It is always empty for LFO-CV results, because every forecast origin whose
+          Pareto k exceeds the threshold is refit exactly.
         - **p**: pIC, Estimated effective number of parameters.
         - **elpd**: ELPD estimated using PSIS-LOO-CV (`elpd_loo`). For LFO-CV inputs, this
           contains the corresponding LFO-CV ELPD.
@@ -165,11 +171,13 @@ def compare(
            ...: compare({"non_centered": loo_sub1, "centered": loo_sub2}, method="pseudo-BMA")
 
     When using subsampled LOO, the ``subsampling_dse`` column quantifies the additional
-    uncertainty from using subsamples instead of all observations. The ``elpd_diff`` values
-    are computed using a difference-of-estimators approach on overlapping observations, which
-    can differ from simple subtraction of ELPD values. Using the same seed across models
-    ensures overlapping observations for more accurate paired comparisons with smaller
-    standard errors.
+    uncertainty from using subsamples instead of all observations. When the models use the
+    same subsample, or the subsample of one contains the other, the ``elpd_diff`` values
+    are computed using a difference-of-estimators approach on the shared observations, which
+    can differ from simple subtraction of ELPD values. Otherwise ``elpd_diff`` is the
+    difference of the ELPD estimates and ``dse`` treats the models as independent, which makes
+    it larger. Using the same seed and number of observations across models gives the same
+    subsample and a paired comparison with smaller standard errors.
 
     See Also
     --------
@@ -332,7 +340,7 @@ def compare(
 
                 d_ic = diff_result["elpd_diff"]
                 d_std_err = diff_result["se_diff"]
-                subsampling_d_std_err = diff_result.get("subsampling_dse")
+                subsampling_d_std_err = diff_result["subsampling_dse"]
 
                 if diff_result.get("subsample_mismatch"):
                     mismatched_pairs.append((ref_name, val))
@@ -351,7 +359,11 @@ def compare(
                 diag_diff = "|elpd_diff| < 4" if abs(d_ic) > 0 and abs(d_ic) < 4 else ""
 
             diag_elpd = ""
-            if current_elpd_data.pareto_k is not None and current_elpd_data.good_k is not None:
+            if (
+                current_elpd_data.pareto_k is not None
+                and current_elpd_data.good_k is not None
+                and not isinstance(current_elpd_data, ELPDDataLFO)
+            ):
                 k_vals = current_elpd_data.pareto_k.values
                 khat_threshold = current_elpd_data.good_k
                 n_k_exceed = np.sum(k_vals > khat_threshold)
@@ -427,7 +439,6 @@ def _compute_elpd_diff_subsampled(elpd_a, elpd_b):
     """Compute ELPD differences for subsampled models."""
     subsample_a = _subsample_observations(elpd_a)
     subsample_b = _subsample_observations(elpd_b)
-    mixed_subsample = (subsample_a is None) != (subsample_b is None)
 
     if subsample_a is None and subsample_b is None:
         pointwise_a = elpd_a.elpd_i
@@ -444,17 +455,11 @@ def _compute_elpd_diff_subsampled(elpd_a, elpd_b):
 
         elpd_diff = np.nansum(valid)
         se_diff = np.sqrt(valid.size * np.nanvar(valid, ddof=1))
-        result = {"elpd_diff": elpd_diff, "se_diff": se_diff}
-        combined = _subsampling_dse(elpd_a, elpd_b)
-        if combined:
-            result["subsampling_dse"] = combined
-        return result
-
-    if mixed_subsample:
-        warnings.warn(
-            "Estimated elpd_diff using observations included in loo calculations for all models.",
-            UserWarning,
-        )
+        return {
+            "elpd_diff": elpd_diff,
+            "se_diff": se_diff,
+            "subsampling_dse": _subsampling_dse(elpd_a, elpd_b),
+        }
 
     indices_a = (
         np.unique(np.asarray(subsample_a, dtype=int))
@@ -468,20 +473,21 @@ def _compute_elpd_diff_subsampled(elpd_a, elpd_b):
     )
 
     shared = np.intersect1d(indices_a, indices_b)
-    subsample_mismatch = (
-        subsample_a is not None
-        and subsample_b is not None
-        and not np.array_equal(indices_a, indices_b)
-    )
+    nested = shared.size in (indices_a.size, indices_b.size)
 
-    if shared.size >= 2:
+    if nested:
+        if indices_a.size != indices_b.size:
+            warnings.warn(
+                "Estimated elpd_diff using observations included in loo calculations for all "
+                "models.",
+                UserWarning,
+            )
         result = _difference_estimator(elpd_a, elpd_b, shared, subsample_a, subsample_b)
         if result is not None:
-            result["subsample_mismatch"] = subsample_mismatch
             return result
 
     result = _compute_naive_diff(elpd_a, elpd_b)
-    result["subsample_mismatch"] = subsample_mismatch
+    result["subsample_mismatch"] = not nested
     return result
 
 
@@ -561,11 +567,11 @@ def _compute_naive_diff(elpd_a, elpd_b):
     elpd_diff = elpd_a.elpd - elpd_b.elpd
     se_diff = np.sqrt(elpd_a.se**2 + elpd_b.se**2)
 
-    result = {"elpd_diff": elpd_diff, "se_diff": se_diff}
-    combined = _subsampling_dse(elpd_a, elpd_b)
-    if combined:
-        result["subsampling_dse"] = combined
-    return result
+    return {
+        "elpd_diff": elpd_diff,
+        "se_diff": se_diff,
+        "subsampling_dse": _subsampling_dse(elpd_a, elpd_b),
+    }
 
 
 def _ic_matrix(ics):
@@ -696,6 +702,19 @@ def _calculate_ics(
                 raise e.__class__(
                     f"Encountered error trying to compute ELPD from model {name}."
                 ) from e
+
+    observed = [
+        xr.DataArray(np.ravel(elpd_data.observed))
+        for elpd_data in new_compare_dict.values()
+        if elpd_data.observed is not None
+    ]
+    some_missing = 0 < len(observed) < len(new_compare_dict)
+    if some_missing or any(not observed[0].equals(other) for other in observed[1:]):
+        warnings.warn(
+            "Not all models have the same observed data. ELPD values are only comparable "
+            "between models fit to the same observations in the same order.",
+            UserWarning,
+        )
     return new_compare_dict
 
 

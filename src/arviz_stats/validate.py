@@ -72,7 +72,6 @@ def validate_tail_prob(prob):
     """
     if prob is None:
         prob = (1 - validate_prob(rcParams["stats.ci_prob"])) / 2
-    # 0 is allowed: it gives the same quantiles as 1
     return validate_prob(prob, allow_0=True)
 
 

@@ -31,6 +31,7 @@ you should jump to {ref}`array_stats_api` and read forward.
    arviz_stats.diagnose
    arviz_stats.ess
    arviz_stats.loo_pit
+   arviz_stats.loo_resample
    arviz_stats.mcse
    arviz_stats.psense
    arviz_stats.psense_summary
@@ -84,6 +85,8 @@ you should jump to {ref}`array_stats_api` and read forward.
 
    arviz_stats.compare
    arviz_stats.lfo_cv
+   arviz_stats.lfo_score
+   arviz_stats.log_lik_nonfactorized
    arviz_stats.loo
    arviz_stats.loo_approximate_posterior
    arviz_stats.loo_i
@@ -229,6 +232,7 @@ refer you to other pages for the full argument or algorithm descriptions.
 .. autosummary::
    :toctree: generated/
 
+   arviz_stats.base.array_stats.log_lik_nonfactorized
    arviz_stats.base.array_stats.loo
    arviz_stats.base.array_stats.loo_approximate_posterior
    arviz_stats.base.array_stats.loo_expectation

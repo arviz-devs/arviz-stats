@@ -182,12 +182,11 @@ def loo_expectations(
     else:
         h_draws = h_draws.broadcast_like(log_likelihood, exclude=sample_dims)
 
+    log_ratios = -log_likelihood
     if log_weights is not None:
-        raw_weights = log_weights
         psis_kwargs = {"log_weights": log_weights, "pareto_k": pareto_k}
     else:
-        raw_weights = -log_likelihood
-        psis_kwargs = {"log_ratios": raw_weights}
+        psis_kwargs = {"log_ratios": log_ratios}
 
     def _broadcast_to_h_draws(values):
         if isinstance(h_draws, xr.Dataset):
@@ -203,7 +202,7 @@ def loo_expectations(
             )
         return values.broadcast_like(h_draws, exclude=sample_dims)
 
-    weights = _broadcast_to_h_draws(raw_weights)
+    weights = _broadcast_to_h_draws(log_ratios)
     psis_kwargs = {
         key: _broadcast_to_h_draws(val) if isinstance(val, (xr.DataArray | xr.Dataset)) else val
         for key, val in psis_kwargs.items()
@@ -231,7 +230,7 @@ def loo_expectations(
         input_core_dims=[sample_dims, sample_dims],
         output_core_dims=[[]],
         exclude_dims=set(sample_dims),
-        kwargs={"kind": kind},
+        kwargs={"kind": kind, "r_eff": r_eff},
         vectorize=True,
         dask="parallelized",
         output_dtypes=[float],
@@ -433,6 +432,7 @@ def _get_function_khat(
     values,
     log_weights,
     kind,
+    r_eff,
 ):
     """Compute function-specific k-hat diagnostics for LOO expectations.
 
@@ -444,6 +444,9 @@ def _get_function_khat(
         Raw log weights from PSIS, raveled across sample dimensions.
     kind : str
         Type of expectation being computed ('mean', 'median', 'var', 'sd', 'quantile').
+    r_eff : float
+        Relative MCMC efficiency, ``ess / n``. It sets the number of tail draws used in the
+        Pareto fits, so they match the tail used by PSIS.
 
     Returns
     -------
@@ -457,7 +460,7 @@ def _get_function_khat(
     # Get right tail khat
     try:
         khat_r_da = r_theta_da.azstats.pareto_khat(
-            sample_dims="sample", tail="right", log_weights=False
+            sample_dims="sample", r_eff=r_eff, tail="right", log_weights=False
         )
         khat_r = khat_r_da.item()
     except ValueError:
@@ -481,7 +484,7 @@ def _get_function_khat(
 
     try:
         khat_hr_da = hr_theta_da.azstats.pareto_khat(
-            sample_dims="sample", tail="both", log_weights=False
+            sample_dims="sample", r_eff=r_eff, tail="both", log_weights=False
         )
         khat_hr = khat_hr_da.item()
     except ValueError:

@@ -48,6 +48,78 @@ def test_reloo_wrapper_validation():
     with pytest.raises(TypeError, match="does not implement all methods required"):
         reloo(incomplete_wrapper)
 
+    class NoLogLikWrapper(SamplingWrapper):  # pylint: disable=abstract-method
+        def sel_observations(self, idx):
+            return None, None
+
+        def sample(self, modified_observed_data):
+            return None
+
+        def get_inference_data(self, fitted_model):
+            return None
+
+    no_log_lik_wrapper = NoLogLikWrapper(model=None)
+    assert no_log_lik_wrapper.check_implemented_methods(
+        ["sel_observations", "sample", "get_inference_data", "log_likelihood__i"]
+    ) == ["log_likelihood__i"]
+    with pytest.raises(TypeError, match="log_likelihood__i"):
+        reloo(no_log_lik_wrapper)
+
+
+def test_sampling_wrapper_log_lik_fun_init():
+    def log_lik(y, mu):
+        return -0.5 * (y - mu) ** 2
+
+    SamplingWrapper(model=None, log_lik_fun=log_lik, posterior_vars=[])
+
+    with pytest.raises(ValueError, match="posterior_vars"):
+        SamplingWrapper(model=None, log_lik_fun=log_lik)
+
+    with pytest.warns(DeprecationWarning, match="is_ufunc"):
+        SamplingWrapper(model=None, log_lik_fun=log_lik, is_ufunc=True, posterior_vars=["mu"])
+
+
+@pytest.mark.filterwarnings("ignore:Estimated shape parameter:UserWarning")
+def test_reloo_with_log_lik_fun(mock_wrapper_reloo, non_centered_eight, high_k_loo_data):
+    class LogLikFunWrapper(SamplingWrapper):  # pylint: disable=abstract-method
+        def sel_observations(self, idx):
+            obs_data = self.idata_orig.observed_data["obs"]
+            all_indices = list(range(len(obs_data)))
+            all_indices.remove(idx)
+            return obs_data.isel(school=all_indices), obs_data.isel(school=idx)
+
+        def sample(self, modified_observed_data):
+            obs_schools = set(self.idata_orig.observed_data.school.values)
+            kept_schools = set(modified_observed_data.school.values)
+            (excluded_school,) = obs_schools - kept_schools
+            return {"excluded_school": excluded_school}
+
+        def get_inference_data(self, fitted_model):
+            return self.idata_orig.assign(
+                posterior=self.idata_orig.posterior.sel(school=fitted_model["excluded_school"])
+            )
+
+    def normal_log_lik(y, theta, sigma):
+        return -0.5 * np.log(2 * np.pi * sigma**2) - 0.5 * ((y - theta) / sigma) ** 2
+
+    wrapper = LogLikFunWrapper(
+        model=None,
+        idata_orig=non_centered_eight,
+        log_lik_fun=normal_log_lik,
+        posterior_vars=["theta"],
+        log_lik_kwargs={"sigma": 12.5},
+    )
+    assert not wrapper.check_implemented_methods(
+        ["sel_observations", "sample", "get_inference_data", "log_likelihood__i"]
+    )
+
+    expected = reloo(mock_wrapper_reloo, loo_orig=high_k_loo_data, k_threshold=0.7)
+    result = reloo(wrapper, loo_orig=high_k_loo_data, k_threshold=0.7)
+
+    assert_allclose(result.elpd, expected.elpd)
+    assert_allclose(result.elpd_i, expected.elpd_i)
+    assert_allclose(result.pareto_k, expected.pareto_k)
+
 
 @pytest.mark.filterwarnings("ignore:Estimated shape parameter:UserWarning")
 def test_reloo_multidimensional(mock_2d_data, mock_wrapper_2d):
@@ -353,3 +425,52 @@ def test_reloo_loo_orig_size_mismatch(mock_wrapper_reloo, high_k_loo_data):
 
     with pytest.raises(ValueError, match="do not match"):
         reloo(wrapper, loo_orig=high_k_loo_data, k_threshold=0.7)
+
+
+def test_reloo_log_jacobian(mock_wrapper_reloo, non_centered_eight):
+    log_jacobian = xr.DataArray(
+        np.linspace(0.5, 1.5, 8),
+        dims="school",
+        coords={"school": non_centered_eight.observed_data.school},
+    )
+    loo_orig = loo(non_centered_eight, pointwise=True)
+    loo_orig_jacobian = loo(non_centered_eight, pointwise=True, log_jacobian=log_jacobian)
+
+    result = reloo(mock_wrapper_reloo, loo_orig=loo_orig, k_threshold=0.6)
+    result_jacobian = reloo(mock_wrapper_reloo, loo_orig=loo_orig_jacobian, k_threshold=0.6)
+
+    expected = result.elpd_i + log_jacobian
+    assert_allclose(result_jacobian.elpd_i, expected)
+    assert_allclose(result_jacobian.elpd, expected.sum())
+    assert_allclose(result_jacobian.se, np.sqrt(8 * expected.var(ddof=1)))
+    assert_allclose(result_jacobian.p, result.p)
+
+
+@pytest.mark.filterwarnings("ignore:Estimated shape parameter:UserWarning")
+def test_reloo_repeated_obs_labels(non_centered_eight):
+    class Wrapper(SamplingWrapper):  # pylint: disable=abstract-method
+        def sel_observations(self, idx):
+            obs = self.idata_orig.observed_data["obs"]
+            return obs.drop_isel(school=idx), obs.isel(school=idx)
+
+        def sample(self, modified_observed_data):
+            return None
+
+        def get_inference_data(self, fitted_model):
+            return self.idata_orig
+
+        def log_likelihood__i(self, excluded_obs, idata__i):
+            return xr.full_like(idata__i.posterior["mu"], -1.0)
+
+    data = non_centered_eight.copy()
+    log_lik = data.log_likelihood.to_dataset()
+    data["log_likelihood"] = log_lik.assign_coords(school=["a", "b", "c", "d"] * 2)
+    loo_orig = loo(data, pointwise=True)
+    loo_orig.pareto_k.values[:] = [0.1, 0.1, 0.1, 0.1, 0.1, 0.9, 0.1, 0.1]
+
+    result = reloo(Wrapper(model=None, idata_orig=data), loo_orig=loo_orig, k_threshold=0.7)
+
+    assert_allclose(result.pareto_k.values, [0.1, 0.1, 0.1, 0.1, 0.1, 0.0, 0.1, 0.1])
+    assert_allclose(result.elpd_i.values[5], -1.0)
+    assert_allclose(result.elpd_i.values[1], loo_orig.elpd_i.values[1])
+    assert_allclose(result.log_weights.isel(school=1), loo_orig.log_weights.isel(school=1))
