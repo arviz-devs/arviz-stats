@@ -40,8 +40,8 @@ def test_thin_numpy_tuple():
     assert thinned.shape == (2, 2)
 
 
-def test_thin_ndarray_ci_prob():
-    da = azb.load_arviz_data("centered_eight").posterior["mu"]
+def test_thin_ndarray_ci_prob(centered_eight):
+    da = centered_eight.posterior["mu"]
     with azb.rc_context(rc={"stats.ci_prob": 0.7}):
         assert thin(da.values).shape == da.azstats.thin().shape
 

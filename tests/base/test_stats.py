@@ -399,11 +399,5 @@ def test_power_scale_lw_ci_prob(centered_eight):
 @pytest.mark.parametrize("func", ["pareto_khat", "pareto_min_ss", "thin_factor"])
 def test_array_tail_ess_prob_required(centered_eight, func):
     ary = centered_eight.posterior["mu"].values
-    with pytest.raises(TypeError):
-        getattr(array_stats, func)(ary, chain_axis=0, draw_axis=1)
-
-
-def test_ess_tail_prob_not_defined(centered_eight):
-    ary = centered_eight.posterior["mu"].values
     with pytest.raises(TypeError, match="Prob not defined"):
-        array_stats._ess_tail(ary, prob=None)  # pylint: disable=protected-access
+        getattr(array_stats, func)(ary, chain_axis=0, draw_axis=1)

@@ -333,7 +333,9 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         draw_axis : int, default -1
         prob : float
             Probability for the tail ESS used to compute the relative efficiency.
-            Required argument.
+        prob : float
+            Probability for the tail ESS used to compute the relative efficiency.
+            A float ``p`` uses the ``p`` and ``1 - p`` quantiles. Required argument.
         """
         ary, chain_axis, draw_axis = process_chain_none(ary, chain_axis, draw_axis)
         ary, _ = process_ary_axes(ary, [chain_axis, draw_axis])
@@ -1143,6 +1145,8 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         ary, chain_axis, draw_axis = process_chain_none(ary, chain_axis, draw_axis)
         n_samples = ary.shape[chain_axis] * ary.shape[draw_axis]
 
+        if prob is None:
+            raise TypeError("Prob not defined.")
         bulk_ess = self.ess(ary, chain_axis=chain_axis, draw_axis=draw_axis, method="bulk")
         tail_ess = self.ess(
             ary, chain_axis=chain_axis, draw_axis=draw_axis, method="tail", prob=prob
