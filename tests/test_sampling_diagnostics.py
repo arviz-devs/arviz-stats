@@ -305,10 +305,7 @@ def test_diagnose_with_precomputed_stats():
 
     data = load_arviz_data("centered_eight")
 
-    # Compute a custom rhat to pass in
     custom_rhat = azs.rhat(data, method="identity")
-
-    # Run diagnose with the custom stats
     _, diagnostics = azs.diagnose(
         data, stats={"rhat": custom_rhat}, return_diagnostics=True, show_diagnostics=False
     )
