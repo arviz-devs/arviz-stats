@@ -190,6 +190,13 @@ def test_bfmi_datatree_returns_datatree():
     assert result0.shape == (4,)
 
 
+def test_bfmi_no_chain(data_c0d1):
+    bfmi = array_stats.bfmi(data_c0d1[0], chain_axis=None, draw_axis=0)
+    expected = array_stats.bfmi(data_c0d1, chain_axis=0, draw_axis=1)[:, 0]
+    assert bfmi.shape == (3,)
+    np.testing.assert_allclose(bfmi, expected)
+
+
 @pytest.mark.parametrize("axis", ["01", "20"])
 def test_bfmi_axes(axis, data_c0d1, data_c2d0):
     if axis == "01":

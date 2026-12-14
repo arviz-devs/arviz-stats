@@ -668,7 +668,7 @@ class BaseDataArray:
             self.array_class.bfmi,
             da,
             input_core_dims=[dims],
-            output_core_dims=[[dims[chain_axis]]],
+            output_core_dims=[dims[:-1]],
             kwargs={
                 "chain_axis": chain_axis,
                 "draw_axis": draw_axis,
