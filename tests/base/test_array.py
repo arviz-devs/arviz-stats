@@ -488,11 +488,17 @@ class TestBinning:
     def test_histogram_integer_batched(self, array_stats, rng):
         ary = np.stack([rng.integers(0, 3, size=1000), rng.integers(0, 9, size=1000)])
         counts, edges = array_stats.histogram(ary, density=False)
-        for slice_ary, slice_counts, slice_edges in zip(ary, counts, edges):
+        density, _ = array_stats.histogram(ary)
+        for slice_ary, slice_counts, slice_density, slice_edges in zip(ary, counts, density, edges):
             values, expected = np.unique(slice_ary, return_counts=True)
-            assert_array_equal(slice_edges[: len(values)], values)
-            assert_array_equal(slice_counts[: len(values)], expected)
-            assert_array_equal(slice_counts[len(values) :], 0)
+            n_values = len(values)
+            assert_array_equal(slice_edges[:n_values], values)
+            assert_array_equal(slice_edges[n_values:], slice_ary.max() + 1)
+            assert_array_equal(slice_counts[:n_values], expected)
+            assert_array_equal(slice_counts[n_values:], 0)
+            assert_allclose(slice_density[:n_values], expected / slice_ary.size)
+            assert_array_equal(np.diff(slice_edges)[n_values:], 0)
+            assert_array_equal(slice_density[n_values:], 0)
 
     @pytest.mark.parametrize("dtype, high", [(bool, 2), (np.uint8, 2), (np.uint8, 7)])
     def test_histogram_bool_and_unsigned(self, array_stats, rng, dtype, high):

@@ -506,9 +506,11 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
 
         valid_n_bins = np.ceil((x_max[mask] - x_min[mask]) / width[mask])
         constant = x_min == x_max
-        if ary.dtype.kind in "iub":
-            # keep each slice's integer width, narrower slices get empty bins on the right
+        is_discrete = ary.dtype.kind in "iub"
+        if is_discrete:
+            # keep each slice's integer width, narrower slices get zero width bins on the right
             n_bins = max(1, int(np.max(valid_n_bins)))
+            last_edge = np.where(constant, np.inf, x_min + width * np.ceil((x_max - x_min) / width))
             x_max = np.where(constant, x_max, x_min + width * n_bins)
         else:
             n_bins = max(1, int(np.ceil(np.mean(valid_n_bins)))) if valid_n_bins.size else 1
@@ -516,7 +518,10 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
             warnings.warn("Your data appears to have a single value or no finite values")
             x_min = np.where(constant, x_min - 1e-6, x_min)
             x_max = np.where(constant, x_max + 1e-6, x_max)
-        return np.moveaxis(np.linspace(x_min, x_max, n_bins + 1), 0, -1)
+        bins = np.moveaxis(np.linspace(x_min, x_max, n_bins + 1), 0, -1)
+        if is_discrete:
+            bins = np.minimum(bins, last_edge[..., None])
+        return bins
 
     def _get_bivariate_counts(self, x, y, axis, weights=None, bounds=None):
         """Compute default in 2D.
