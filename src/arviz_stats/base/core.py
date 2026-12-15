@@ -337,6 +337,13 @@ class _CoreBase:
             bins = self._get_bins(ary)
         if ary.dtype == bool:  # np.histogram warns on boolean input
             ary = ary.astype(np.uint8)
+        if isinstance(bins, int) and range is None:
+            # Infer the range from observed draws, as in _get_bininfo.
+            finite = np.isfinite(ary)
+            if not finite.all() and finite.any():
+                ary = ary[finite]
+                if weights is not None:
+                    weights = weights[finite]
         return np.histogram(ary, bins=bins, range=range, weights=weights, density=density)
 
     def _histogram2d(self, x, y, bins=10, range=None, weights=None, density=True):
