@@ -597,17 +597,25 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
     # pylint: disable=redefined-builtin, too-many-return-statements
     # noqa: PLR0911
     def histogram(self, ary, bins=None, range=None, weights=None, axis=-1, density=True):
-        """Compute histogram over provided axis.
+        """Compute a histogram over one or more axes.
 
         Parameters
         ----------
         ary : array-like
-        bins : str, scalar or array-like, optional
+        bins : int, ndarray or "auto", optional
+            Number of equal-width bins, or an array of bin edges. For explicit edges,
+            the leading dimensions must match the dimensions of ``ary`` left after
+            reduction. The last dimension contains the edges for each histogram.
+            By default or with ``"auto"``, estimate the edges from the data.
         range : (float, float), optional
+            Lower and upper limits when ``bins`` is an integer.
         weights : array-like, optional
+            Sample weights with the same shape as ``ary``.
         axis : int, sequence of int or None, default -1
             Axis or axes along which to reduce. If None, reduce over all axes.
         density : bool, default True
+            If True, normalize each histogram to have unit area. If False, return
+            counts or sums of weights.
 
         Returns
         -------
@@ -615,6 +623,26 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
             The shape of `hist` will be that of `ary` minus the dimensions in `axis`
             plus an extra dimension of length ``nbins``, same for `bin_edges` with
             the difference the extra dimension has length ``nbins+1``.
+
+        Examples
+        --------
+        Compare two chains using the same bin edges. The default axis reduces the
+        draws in each row, so provide one row of edges per chain.
+
+        >>> import numpy as np
+        >>> from arviz_stats.base import array_stats
+        >>> draws = np.array([[0, 1, 1, 2], [1, 2, 2, 3]])
+        >>> edges = np.array([0, 2, 4])
+        >>> bins = np.broadcast_to(edges, (draws.shape[0], edges.size))
+        >>> counts, _ = array_stats.histogram(draws, bins=bins, density=False)
+        >>> counts.tolist()
+        [[3.0, 1.0], [1.0, 3.0]]
+
+        Pool both chains with ``axis=None`` and pass the edges directly.
+
+        >>> pooled, _ = array_stats.histogram(draws, bins=edges, axis=None, density=False)
+        >>> pooled.tolist()
+        [4.0, 4.0]
         """
         if axis is None:
             axis = np.arange(ary.ndim)
