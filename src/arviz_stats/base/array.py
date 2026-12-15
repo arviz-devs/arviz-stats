@@ -597,17 +597,25 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
     # pylint: disable=redefined-builtin, too-many-return-statements
     # noqa: PLR0911
     def histogram(self, ary, bins=None, range=None, weights=None, axis=-1, density=True):
-        """Compute histogram over provided axis.
+        """Compute a histogram over one or more axes.
 
         Parameters
         ----------
         ary : array-like
-        bins : str, scalar or array-like, optional
+        bins : int, ndarray or "auto", optional
+            Number of equal-width bins or an array of bin edges. For ``ary`` of shape
+            ``(n_chains, n_draws)``, pass edges of shape ``(n_chains, n_edges)`` with
+            the default ``axis=-1`` or ``(n_edges,)`` with ``axis=None``.
+            By default or with ``"auto"``, estimate the edges from the data.
         range : (float, float), optional
+            Lower and upper limits when ``bins`` is an integer.
         weights : array-like, optional
+            Sample weights with the same shape as ``ary``.
         axis : int, sequence of int or None, default -1
             Axis or axes along which to reduce. If None, reduce over all axes.
         density : bool, default True
+            If True, normalize each histogram to have unit area. If False, return
+            counts or sums of weights.
 
         Returns
         -------
