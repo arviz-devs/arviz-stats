@@ -603,9 +603,9 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         ----------
         ary : array-like
         bins : int, ndarray or "auto", optional
-            Number of equal-width bins, or an array of bin edges. For explicit edges,
-            the leading dimensions must match the dimensions of ``ary`` left after
-            reduction. The last dimension contains the edges for each histogram.
+            Number of equal-width bins or an array of bin edges. For ``ary`` of shape
+            ``(n_chains, n_draws)``, pass edges of shape ``(n_chains, n_edges)`` with
+            the default ``axis=-1`` or ``(n_edges,)`` with ``axis=None``.
             By default or with ``"auto"``, estimate the edges from the data.
         range : (float, float), optional
             Lower and upper limits when ``bins`` is an integer.
@@ -623,26 +623,6 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
             The shape of `hist` will be that of `ary` minus the dimensions in `axis`
             plus an extra dimension of length ``nbins``, same for `bin_edges` with
             the difference the extra dimension has length ``nbins+1``.
-
-        Examples
-        --------
-        Compare two chains using the same bin edges. The default axis reduces the
-        draws in each row, so provide one row of edges per chain.
-
-        >>> import numpy as np
-        >>> from arviz_stats.base import array_stats
-        >>> draws = np.array([[0, 1, 1, 2], [1, 2, 2, 3]])
-        >>> edges = np.array([0, 2, 4])
-        >>> bins = np.broadcast_to(edges, (draws.shape[0], edges.size))
-        >>> counts, _ = array_stats.histogram(draws, bins=bins, density=False)
-        >>> counts.tolist()
-        [[3.0, 1.0], [1.0, 3.0]]
-
-        Pool both chains with ``axis=None`` and pass the edges directly.
-
-        >>> pooled, _ = array_stats.histogram(draws, bins=edges, axis=None, density=False)
-        >>> pooled.tolist()
-        [4.0, 4.0]
         """
         if axis is None:
             axis = np.arange(ary.ndim)
