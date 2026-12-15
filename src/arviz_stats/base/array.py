@@ -337,7 +337,7 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         mcse_array = make_ufunc(mcse_func, n_output=1, n_input=1, n_dims=2, ravel=False)
         return mcse_array(ary, **func_kwargs)
 
-    def pareto_min_ss(self, ary, chain_axis=-2, draw_axis=-1):
+    def pareto_min_ss(self, ary, chain_axis=-2, draw_axis=-1, prob=None):
         """Compute minimum effective sample size.
 
         See docstring of :func:`arviz_stats.pareto_min_ss` for full description of computation
@@ -348,11 +348,14 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         ary : array-like
         chain_axis : int, default -2
         draw_axis : int, default -1
+        prob : float
+            Probability for the tail ESS used to compute the relative efficiency.
+            A float ``p`` uses the ``p`` and ``1 - p`` quantiles. Required argument.
         """
         ary, chain_axis, draw_axis = process_chain_none(ary, chain_axis, draw_axis)
         ary, _ = process_ary_axes(ary, [chain_axis, draw_axis])
         pms_array = make_ufunc(self._pareto_min_ss, n_output=1, n_input=1, n_dims=2, ravel=False)
-        return pms_array(ary)
+        return pms_array(ary, prob=prob)
 
     def psislw(self, ary, r_eff=1, axis=-1):
         """Compute log weights for Pareto-smoothed importance sampling (PSIS) method.
@@ -398,7 +401,14 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         return bfmi_array
 
     def pareto_khat(
-        self, ary, chain_axis=-2, draw_axis=-1, r_eff=None, tail="both", log_weights=False
+        self,
+        ary,
+        chain_axis=-2,
+        draw_axis=-1,
+        r_eff=None,
+        tail="both",
+        log_weights=False,
+        prob=None,
     ):
         """Compute Pareto k-hat diagnostic.
 
@@ -410,19 +420,23 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         r_eff : float
         tail : str
         log_weights : bool
+        prob : float, optional
+            Probability for the tail ESS used to compute `r_eff`.
+            A float ``p`` uses the ``p`` and ``1 - p`` quantiles.
+            Required when `r_eff` is not given.
         """
         ary, chain_axis, draw_axis = process_chain_none(ary, chain_axis, draw_axis)
         ary, _ = process_ary_axes(ary, [chain_axis, draw_axis])
 
         def _khat_wrapper(current_slice):
             return self._pareto_khat(
-                current_slice, r_eff=r_eff, tail=tail, log_weights=log_weights
+                current_slice, prob, r_eff=r_eff, tail=tail, log_weights=log_weights
             )[1]
 
         khat_ufunc = make_ufunc(_khat_wrapper, n_output=1, n_input=1, n_dims=2, ravel=False)
         return khat_ufunc(ary, out_shape=())
 
-    def power_scale_lw(self, ary, alpha=0, axis=-1):
+    def power_scale_lw(self, ary, alpha=0, axis=-1, prob=None):
         """Compute log weights for power-scaling component by alpha.
 
         Parameters
@@ -430,6 +444,9 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         ary : array-like
         alpha : float, default 0
         axis : int, sequence of int or None, default -1
+        prob : float
+            Probability for the tail ESS used to compute the relative efficiency.
+            A float ``p`` uses the ``p`` and ``1 - p`` quantiles. Required argument.
         """
         ary, axes = process_ary_axes(ary, axis)
         sample_shape = tuple(ary.shape[i] for i in axes)
@@ -440,7 +457,7 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
             n_dims=len(axes),
             ravel=False,
         )
-        return psl_ufunc(ary, out_shape=(sample_shape, ()), alpha=alpha)
+        return psl_ufunc(ary, out_shape=(sample_shape, ()), alpha=alpha, prob=prob)
 
     def power_scale_sense(
         self, ary, lower_w, upper_w, lower_alpha, upper_alpha, chain_axis=-2, draw_axis=-1
@@ -1125,7 +1142,9 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         )
         return metrics_ufunc(observed, predicted)
 
-    def thin_factor(self, ary, target_ess=None, reduce_func="mean", chain_axis=-2, draw_axis=-1):
+    def thin_factor(
+        self, ary, target_ess=None, reduce_func="mean", chain_axis=-2, draw_axis=-1, prob=None
+    ):
         """Get thinning factor over draw dimension to preserve ESS in samples or target a given ESS.
 
         Parameters
@@ -1138,6 +1157,9 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         reduce_func : {"mean", "min"}, default "mean"
         chain_axis : int, default -2
         draw_axis : int, default -1
+        prob : float
+            Probability for the tail ESS.
+            A float ``p`` uses the ``p`` and ``1 - p`` quantiles. Required argument.
 
         Returns
         -------
@@ -1147,9 +1169,11 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         ary, chain_axis, draw_axis = process_chain_none(ary, chain_axis, draw_axis)
         n_samples = ary.shape[chain_axis] * ary.shape[draw_axis]
 
+        if prob is None:
+            raise TypeError("Prob not defined.")
         bulk_ess = self.ess(ary, chain_axis=chain_axis, draw_axis=draw_axis, method="bulk")
         tail_ess = self.ess(
-            ary, chain_axis=chain_axis, draw_axis=draw_axis, method="tail", prob=0.95
+            ary, chain_axis=chain_axis, draw_axis=draw_axis, method="tail", prob=prob
         )
         ess = np.minimum(bulk_ess, tail_ess)
 
@@ -1175,7 +1199,7 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
             return int(np.floor(n_samples / target_ess))
         return int(np.ceil(n_samples / target_ess))
 
-    def thin(self, ary, factor="auto", chain_axis=-2, draw_axis=-1):
+    def thin(self, ary, factor="auto", chain_axis=-2, draw_axis=-1, prob=None):
         """Perform thinning on array input.
 
         Parameters
@@ -1186,6 +1210,10 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
             effective sample size. If an integer, the thinning factor is set to that value.
         chain_axis : int, default -2
         draw_axis : int, default -1
+        prob : float, optional
+            Probability for the tail ESS.
+            A float ``p`` uses the ``p`` and ``1 - p`` quantiles.
+            Required when `factor` is "auto".
 
         Returns
         -------
@@ -1193,7 +1221,7 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
             Thinned array
         """
         if factor == "auto":
-            factor = self.thin_factor(ary, chain_axis=chain_axis, draw_axis=draw_axis)
+            factor = self.thin_factor(ary, chain_axis=chain_axis, draw_axis=draw_axis, prob=prob)
 
         elif isinstance(factor, (float | int)):
             factor = int(factor)

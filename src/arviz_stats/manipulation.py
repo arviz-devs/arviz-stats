@@ -5,7 +5,7 @@ import xarray as xr
 from arviz_base import convert_to_dataset, convert_to_datatree, extract, rcParams
 
 from arviz_stats.utils import get_array_function
-from arviz_stats.validate import validate_dims
+from arviz_stats.validate import validate_dims, validate_tail_prob
 
 
 def thin(
@@ -92,6 +92,7 @@ def thin(
             factor=factor,
             chain_axis=chain_axis,
             draw_axis=draw_axis,
+            prob=validate_tail_prob(None),
         )
 
     if isinstance(data, xr.core.groupby.DataArrayGroupBy | xr.core.groupby.DatasetGroupBy):

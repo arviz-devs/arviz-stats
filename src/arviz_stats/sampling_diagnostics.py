@@ -66,6 +66,10 @@ def ess(
         Return relative ess ``ress = ess / n``
     prob : float, or tuple of two floats, optional
         Probability value for "tail", "quantile" or "local" ess functions.
+        For "tail", a float ``p`` uses the ``p`` and ``1 - p`` quantiles.
+        If not given for labeled data, "tail" uses the ends of the
+        ``rcParams["stats.ci_prob"]`` central interval, the same quantiles as
+        :func:`~arviz_stats.eti`.
     circular : bool, default False
         Whether the data are angles in radians. If True, the ESS is computed on the deviations
         from the circular mean, wrapped to :math:`[-\pi, \pi)`.
