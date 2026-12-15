@@ -230,6 +230,17 @@ def test_point_interval_unique_counts_per_draw(obs_shape, obs_dims):
     assert_allclose(result["y"].sel(plot_axis="y").values, expected)
 
 
+@pytest.mark.filterwarnings("ignore::UserWarning")
+def test_point_interval_unique_stacked_sample_dim(binary_datatree):
+    ds = binary_datatree.posterior_predictive.dataset
+    stacked = azb.extract(ds, keep_dataset=True)
+    expected = point_interval_unique(ds, ci_prob=0.94, point_estimate="mean")
+    result = point_interval_unique(
+        stacked, ci_prob=0.94, point_estimate="mean", sample_dims=["sample"]
+    )
+    assert_allclose(result["y"].values, expected["y"].values)
+
+
 def test_point_unique(binary_datatree):
     result = point_unique(binary_datatree.observed_data.dataset)
     assert "y" in result.data_vars

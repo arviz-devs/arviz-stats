@@ -80,6 +80,18 @@ def test_text_ppc_pit_miscalibrated(miscalibrated_ppc, capsys):
     assert diagnostics["y"]["n_obs"] == 100
 
 
+def test_text_ppc_pit_stacked_sample_dim(calibrated_ppc):
+    # e.g. the output of arviz_base.extract or arviz_stats.weight_predictions
+    stacked = calibrated_ppc.copy()
+    stacked["posterior_predictive"] = azb.extract(
+        calibrated_ppc, group="posterior_predictive", keep_dataset=True
+    )
+    diagnostics = text_ppc_pit(
+        stacked, sample_dims=["sample"], show_diagnostics=False, return_diagnostics=True
+    )
+    assert np.isclose(diagnostics["y"]["p_value"], 0.1196, atol=1e-4)
+
+
 def test_text_loo_pit_calibrated(calibrated_ppc, capsys):
     diagnostics = text_loo_pit(calibrated_ppc, return_diagnostics=True)
     output = capsys.readouterr().out

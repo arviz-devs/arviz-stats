@@ -225,7 +225,11 @@ def get_ppc_pit(predictive_dist, observed_dist, sample_dims, method):
     dictio = {}
     for var in observed_dist.data_vars:
         if pareto_pit:
-            pred_stacked = predictive_dist[var].stack(__sample__=sample_dims)
+            pred_stacked = (
+                predictive_dist[var].rename({sample_dims[0]: "__sample__"})
+                if len(sample_dims) == 1
+                else predictive_dist[var].stack(__sample__=sample_dims)
+            )
             vals = xr.apply_ufunc(
                 array_stats._pareto_pit_vec,  # pylint: disable=protected-access
                 pred_stacked,

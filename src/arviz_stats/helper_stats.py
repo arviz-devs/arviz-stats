@@ -4,6 +4,7 @@ import warnings
 
 import numpy as np
 from arviz_base import dict_to_dataset, extract
+from arviz_base.validate import validate_sample_dims
 from scipy.optimize import isotonic_regression
 
 
@@ -185,7 +186,7 @@ def _isotonic_fit(pred, obs, ci_prob, residuals, preds, x_var):
     return cep, x_sorted, ci[0], ci[1]
 
 
-def point_interval_unique(ds, ci_prob, point_estimate):
+def point_interval_unique(ds, ci_prob, point_estimate, sample_dims=None):
     """Compute summary statistics and credible intervals for unique value frequencies.
 
     For each unique value in the data, computes how often it appears across predictive
@@ -199,24 +200,29 @@ def point_interval_unique(ds, ci_prob, point_estimate):
         The probability for the credible interval.
     point_estimate : {"mean", "median", "mode"}
         The statistic to compute. Options: "mean", "median", or "mode".
+    sample_dims : str or sequence of hashable, optional
+        Dimensions to be considered sample dimensions.
+        Defaults to ``rcParams["data.sample_dims"]``.
 
     Returns
     -------
     Dataset
         Dataset with coordinates for x_values and plot_axis (x, y, y_bottom, y_top)
     """
-    pp = extract(ds, keep_dataset=True)
-    n_samples = pp.sizes["sample"]
+    sample_dims = validate_sample_dims(sample_dims, data=ds)
+    pp = extract(ds, sample_dims=sample_dims, keep_dataset=True)
+    sample_dim = "sample" if len(sample_dims) > 1 else sample_dims[0]
+    n_samples = pp.sizes[sample_dim]
 
     piu_data = {}
     for var in pp.data_vars:
         unique_values = np.unique(pp[var])
 
         counts_array = np.zeros((n_samples, len(unique_values)), dtype=int)
-        obs_dims = [dim for dim in pp[var].dims if dim != "sample"]
+        obs_dims = [dim for dim in pp[var].dims if dim != sample_dim]
         for i, y in enumerate(unique_values):
             mask = pp[var] == y
-            counts_array[:, i] = mask.sum(dim=obs_dims).transpose("sample").values
+            counts_array[:, i] = mask.sum(dim=obs_dims).transpose(sample_dim).values
 
         lb = (1 - ci_prob) / 2 * 100
         ci = np.percentile(counts_array, [lb, 100 - lb], axis=0)
