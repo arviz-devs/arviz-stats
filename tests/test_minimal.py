@@ -323,6 +323,16 @@ def test_histogram(data_c0d1, bins):
     assert edges.shape[1] == hist.shape[1] + 1
 
 
+def test_histogram_axis_none():
+    ary = np.arange(6.0).reshape(2, 3)
+
+    hist, edges = array_stats.histogram(ary, bins=3, axis=None, density=False)
+    expected_hist, expected_edges = np.histogram(ary.ravel(), bins=3, density=False)
+
+    np.testing.assert_array_equal(hist, expected_hist)
+    np.testing.assert_array_equal(edges, expected_edges)
+
+
 def test_histogram_density(data_c0d1):
     hist, edges = array_stats.histogram(data_c0d1, bins=20, density=True, axis=(0, 1))
     assert hist.shape[0] == 3
