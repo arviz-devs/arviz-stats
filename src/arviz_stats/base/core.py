@@ -337,7 +337,15 @@ class _CoreBase:
             bins = self._get_bins(ary)
         if ary.dtype == bool:  # np.histogram warns on boolean input
             ary = ary.astype(np.uint8)
-        return np.histogram(ary, bins=bins, range=range, weights=weights, density=density)
+        counts, edges = np.histogram(ary, bins=bins, range=range, weights=weights)
+        if not density:
+            return counts, edges
+        # zero width bins pad batched integer histograms and get density 0
+        widths = np.diff(edges)
+        hist = np.divide(
+            counts, widths * counts.sum(), out=np.zeros(widths.shape), where=widths > 0
+        )
+        return hist, edges
 
     def _histogram2d(self, x, y, bins=10, range=None, weights=None, density=True):
         return np.histogram2d(
