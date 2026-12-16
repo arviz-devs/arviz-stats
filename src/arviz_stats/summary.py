@@ -1,3 +1,4 @@
+# pylint: disable=too-many-lines
 """Summaries for various statistics and diagnostics."""
 
 import numpy as np
@@ -187,21 +188,21 @@ def summary(
     if coords is not None:
         dataset = dataset.sel(coords)
 
+    var_cols = list(dataset.data_vars)
     summary_args = (kind, sample_dims, ci_prob, ci_kind, skipna)
     circ_var_names = _validate_circ_var_names(circ_var_names, dataset)
     if circ_var_names:
-        lin_vars = [var for var in dataset.data_vars if var not in circ_var_names]
+        lin_vars = [var for var in var_cols if var not in circ_var_names]
         results = [_circular_summary_dataset(dataset[circ_var_names], *summary_args)]
         if lin_vars:
             results.append(_summary_dataset(dataset[lin_vars], *summary_args))
-        summary_result = xr.merge(results, join="exact")[list(dataset.data_vars)]
+        summary_result = xr.merge(results, join="exact")[var_cols]
     else:
         summary_result = _summary_dataset(dataset, *summary_args)
 
     if fmt == "wide":
         summary_result = dataset_to_dataframe(summary_result, sample_dims=["summary"]).T
     elif fmt == "long":
-        var_cols = list(dataset.data_vars)
         summary_result = summary_result.to_dataframe().reset_index().set_index("summary")
         summary_result.index = list(summary_result.index)
 
