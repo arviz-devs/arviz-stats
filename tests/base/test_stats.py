@@ -189,6 +189,13 @@ def test_hdi_multimodal_discrete_bin_edges():
     assert_array_equal(intervals, [[2, 6]])
 
 
+def test_hdi_multimodal_discrete_unequal_bins():
+    x = np.repeat([1, 3, 7, 15], [5, 25, 30, 40])
+    sample = azb.ndarray_to_dataarray(x, "x", sample_dims=["sample"])
+    with pytest.raises(ValueError, match="equal-width bins"):
+        sample.azstats.hdi(dim="sample", method="multimodal", bins=[0, 2, 4, 10, 30])
+
+
 def test_hdi_multimodal_multivars():
     size = 2500000
     var1 = np.concatenate((np.random.normal(-4, 1, size), np.random.normal(2, 0.5, size)))

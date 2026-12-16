@@ -521,10 +521,13 @@ class _CoreBase:
             dx = 1
             half_width = 0
         else:
-            counts, edges = self._histogram(ary, bins=bins)
+            counts, edges = self._histogram(ary, bins=bins, density=False)
+            widths = np.diff(edges)
+            dx = widths[0]
+            if dx <= 0 or not np.allclose(widths, dx, atol=0):
+                raise ValueError("Discrete multimodal HDI requires equal-width bins.")
             bins = 0.5 * (edges[1:] + edges[:-1])
             bin_probs = counts / counts.sum()
-            dx = bins[1] - bins[0]
             half_width = dx / 2
 
         hdi_intervals, interval_probs = self._hdi_from_bin_probabilities(
