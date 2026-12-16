@@ -189,14 +189,15 @@ def summary(
     if coords is not None:
         dataset = dataset.sel(coords)
 
+    var_cols = list(dataset.data_vars)
     summary_args = (kind, sample_dims, ci_prob, ci_kind, skipna)
     circ_var_names = _validate_circ_var_names(circ_var_names, dataset)
     if circ_var_names:
-        lin_vars = [var for var in dataset.data_vars if var not in circ_var_names]
+        lin_vars = [var for var in var_cols if var not in circ_var_names]
         results = [_circular_summary_dataset(dataset[circ_var_names], *summary_args)]
         if lin_vars:
             results.append(_summary_dataset(dataset[lin_vars], *summary_args))
-        summary_result = xr.merge(results, join="exact")[list(dataset.data_vars)]
+        summary_result = xr.merge(results, join="exact")[var_cols]
     else:
         summary_result = _summary_dataset(dataset, *summary_args)
 
@@ -209,16 +210,19 @@ def summary(
     if fmt == "xarray":
         if round_to not in ("None", "none"):
             summary_result = xr.apply_ufunc(round_num, summary_result, round_val, vectorize=True)
-    else:
-        if round_to == "auto":
-            if fmt == "long":
-                fmt_map = _build_fmt_map_long(summary_result, round_val)
-            else:
-                fmt_map = _build_fmt_map(summary_result, round_val)
-            summary_result = SummaryDataFrame(summary_result, fmt_map=fmt_map)
+    elif round_to == "auto":
+        if fmt == "long":
+            fmt_map = _build_fmt_map_long(summary_result, round_val, var_cols)
         else:
-            if round_to not in ("None", "none"):
-                summary_result = summary_result.map(lambda x: round_num(x, round_val))
+            fmt_map = _build_fmt_map(summary_result, round_val)
+        summary_result = SummaryDataFrame(summary_result, fmt_map=fmt_map)
+    elif round_to not in ("None", "none"):
+        if fmt == "long":
+            summary_result[var_cols] = summary_result[var_cols].map(
+                lambda x: round_num(x, round_val)
+            )
+        else:
+            summary_result = summary_result.map(lambda x: round_num(x, round_val))
 
     return summary_result
 
@@ -435,7 +439,7 @@ def _build_fmt_map(summary_result, round_val):
     return fmt_map
 
 
-def _build_fmt_map_long(summary_result, round_val):
+def _build_fmt_map_long(summary_result, round_val, var_cols):
     """Apply custom rounding rules to a long format summary result.
 
     In long format the summary statistics are the index and may repeat, once
@@ -449,6 +453,8 @@ def _build_fmt_map_long(summary_result, round_val):
         and coordinate combination, one column per variable.
     round_val : int or str
         Number of decimals or significant figures to round to.
+    var_cols : list
+        Names of the data variable columns to format.
 
     Returns
     -------
@@ -458,7 +464,7 @@ def _build_fmt_map_long(summary_result, round_val):
     columns = summary_result.columns
     fmt_map = {col: {} for col in columns}
     col_pos = {col: pos for pos, col in enumerate(columns)}
-    float_cols = [col for col in columns if summary_result[col].dtype.kind == "f"]
+    float_cols = [col for col in var_cols if summary_result[col].dtype.kind == "f"]
 
     rows_by_metric = {}
     for pos, metric in enumerate(summary_result.index):
