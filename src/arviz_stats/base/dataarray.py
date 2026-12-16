@@ -1015,14 +1015,15 @@ class BaseDataArray:
         sample_dims=None,
         random_state=None,
     ):
-        """Resample posterior predictive draws using PSIS-LOO importance weights.
+        """Resample posterior or posterior predictive draws using PSIS-LOO weights.
 
         Parameters
         ----------
         da : DataArray
             Posterior or posterior predictive samples.
         log_weights : DataArray
-            Pre-computed PSIS log weights.
+            Pre-computed PSIS log weights with matching sample coordinates.
+            Dimensions of `da` absent from `log_weights` are resampled jointly.
         sample_dims : str or sequence of str, optional
             Sample dimensions. Defaults to ``rcParams["data.sample_dims"]``.
         random_state : int or Generator, optional
@@ -1042,14 +1043,13 @@ class BaseDataArray:
             da,
             log_weights,
             input_core_dims=[dims, dims],
-            output_core_dims=[[draw_dim]],
-            exclude_dims=set(dims),
+            output_core_dims=[["__sample__"]],
             kwargs={
                 "chain_axis": chain_axis,
                 "draw_axis": draw_axis,
                 "random_state": random_state,
             },
-        )
+        ).rename({"__sample__": draw_dim})
         n_draws = resampled.sizes[draw_dim]
         if len(dims) == 2:
             resampled = resampled.expand_dims({dims[0]: np.arange(1)})

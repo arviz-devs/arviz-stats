@@ -1725,13 +1725,14 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         draw_axis=-1,
         random_state=None,
     ):
-        """Resample posterior predictive draws using PSIS-LOO importance weights.
+        """Resample posterior or posterior predictive draws using PSIS-LOO weights.
 
         Parameters
         ----------
         ary : array-like
             Posterior or posterior predictive samples. Broadcast against `log_weights`
-            after moving sample axes to the end.
+            after moving sample axes to the end. The same draw indices are used
+            along non-sample axes over which `log_weights` is broadcast.
         log_weights : array-like
             Pre-computed PSIS log weights.
         chain_axis : int or None, default -2
@@ -1754,7 +1755,6 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         )
         ary, axes = process_ary_axes(ary, [chain_axis, draw_axis])
         log_weights, _ = process_ary_axes(log_weights, [chain_axis, draw_axis])
-        ary, log_weights = np.broadcast_arrays(ary, log_weights)
 
         if random_state is None:
             rng = np.random.default_rng(31247)

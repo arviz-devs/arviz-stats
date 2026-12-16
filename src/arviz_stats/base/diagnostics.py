@@ -550,7 +550,7 @@ class _DiagnosticsBase(_CoreBase):
         return pit[0]
 
     @staticmethod
-    def _loo_resample(ary, log_weights, rng=None):
+    def _loo_resample(ary, log_weights, rng):
         """Resample draws using PSIS-LOO importance weights.
 
         Parameters
@@ -559,27 +559,22 @@ class _DiagnosticsBase(_CoreBase):
             Array of samples with flattened sample axis last.
         log_weights : np.ndarray
             Array of pre-computed PSIS log weights with flattened sample axis last.
-        rng : np.random.Generator, optional
+        rng : np.random.Generator
             Random number generator for resampling.
 
         Returns
         -------
         resamples : np.ndarray
-            Resampled draws with the same shape and dtype as `ary`.
+            Resampled draws. Axes over which `log_weights` is broadcast share the same
+            draw indices.
         """
-        if rng is None:
-            rng = np.random.default_rng(31247)
-        obs_shape = ary.shape[:-1]
-        n_draws = ary.shape[-1]
-        ary_2d = ary.reshape(-1, n_draws)
-        lw_2d = log_weights.reshape(-1, n_draws)
-        probs = np.exp(lw_2d - logsumexp(lw_2d, axis=-1, keepdims=True))
-
-        resamples = np.empty_like(ary_2d)
-        for j in range(ary_2d.shape[0]):
-            resamples[j] = rng.choice(ary_2d[j], size=n_draws, p=probs[j])
-
-        return resamples.reshape(*obs_shape, n_draws)
+        n_draws = log_weights.shape[-1]
+        probs = np.exp(log_weights - logsumexp(log_weights, axis=-1, keepdims=True))
+        indices = np.empty(log_weights.shape, dtype=np.intp)
+        for idx in np.ndindex(log_weights.shape[:-1]):
+            indices[idx] = rng.choice(n_draws, size=n_draws, p=probs[idx])
+        ary, indices = np.broadcast_arrays(ary, indices)
+        return np.take_along_axis(ary, indices, axis=-1)
 
     def _loo_expectation(self, ary, log_weights, kind):
         """

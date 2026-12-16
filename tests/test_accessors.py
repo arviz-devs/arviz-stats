@@ -394,6 +394,8 @@ def test_loo_resample_dataset_and_datatree_accessor(idata):
     assert out_ds["b"].dims == ("chain", "draw", "b_dim_0")
     assert out_ds["b"].shape == (1, 400, 3)
 
-    out_dt = idata.azstats.loo_resample(group="posterior", log_weights=lw_ds, random_state=11)
+    out_dt = idata.azstats.loo_resample(
+        group="posterior", log_weights=lw_ds, random_state=np.random.default_rng(11)
+    )
     assert isinstance(out_dt, xr.DataTree)
     xr.testing.assert_equal(out_dt.to_dataset(), out_ds)

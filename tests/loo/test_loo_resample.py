@@ -91,6 +91,49 @@ def test_loo_resample_dataarray_accessor(centered_eight):
     resampled_t = pp.azstats.loo_resample(lw_transposed)
     xr.testing.assert_equal(resampled_t, expected)
 
+    with pytest.raises(ValueError, match="align"):
+        pp.azstats.loo_resample(lw.isel(draw=slice(None, None, -1)))
+
+
+@pytest.mark.filterwarnings("ignore:Estimated shape parameter:UserWarning")
+def test_loo_resample_preserves_joint_draws(centered_eight):
+    theta = centered_eight.posterior["theta"]
+    effects = theta - theta.mean("school")
+    lw = loo(centered_eight, pointwise=True, var_name="obs").log_weights.isel(school=0)
+
+    resampled = effects.azstats.loo_resample(lw)
+
+    np.testing.assert_allclose(resampled.sum("school"), 0, atol=1e-12)
+
+
+@pytest.mark.filterwarnings("ignore:Estimated shape parameter:UserWarning")
+def test_loo_resample_shared_weights_across_variables(non_centered_eight):
+    dt = non_centered_eight
+    lw = loo(dt, pointwise=True, var_name="obs").log_weights.isel(school=0)
+
+    post = dt.posterior.dataset.azstats.loo_resample(lw, random_state=np.random.default_rng(42))
+    tree = dt.azstats.loo_resample(lw, random_state=np.random.default_rng(42))
+
+    xr.testing.assert_allclose(post.theta, post.mu + post.tau * post.theta_t)
+    xr.testing.assert_equal(tree.to_dataset(), post)
+
+
+@pytest.mark.filterwarnings("ignore:Estimated shape parameter:UserWarning")
+def test_loo_resample_shared_weights_across_groups(centered_eight):
+    dt = centered_eight
+    lw = loo(dt, pointwise=True, var_name="obs").log_weights.isel(school=0, drop=True)
+    groups = ["posterior", "posterior_predictive"]
+    resampled = dt.azstats.loo_resample(lw, group=groups, random_state=np.random.default_rng(42))
+
+    weights = np.exp(lw.transpose("chain", "draw").values.ravel())
+    indices = np.random.default_rng(42).choice(lw.size, size=lw.size, p=weights / weights.sum())
+    for group, name in [("posterior", "theta"), ("posterior_predictive", "obs")]:
+        draws = dt[group][name].transpose("chain", "draw", "school").values.reshape(lw.size, -1)
+        np.testing.assert_array_equal(resampled[group][name].values[0], draws[indices])
+
+    with pytest.raises(ValueError, match="align"):
+        dt.azstats.loo_resample(lw.isel(draw=slice(None, None, -1)))
+
 
 def test_loo_resample_sample_dims(centered_eight):
     orig_pp = centered_eight.posterior_predictive["obs"]
