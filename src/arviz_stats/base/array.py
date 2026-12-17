@@ -13,6 +13,7 @@ from scipy.linalg import solve_triangular
 
 from arviz_stats.base.density import _DensityBase
 from arviz_stats.base.diagnostics import _DiagnosticsBase
+from arviz_stats.base.evidence import BridgeResult, Gaussian, log_ratios, solve_bridge
 from arviz_stats.base.stats_utils import make_ufunc
 
 
@@ -50,6 +51,19 @@ def process_ary_axes(ary, axes):
     reordered_axes = [i for i in range(ary.ndim) if i not in axes] + list(axes)
     ary = np.transpose(ary, axes=reordered_axes)
     return ary, np.arange(-len(axes), 0, dtype=int)
+
+
+def _bridge_draws(ary, chain_axis, draw_axis):
+    """Arrange posterior draws in chain, draw, parameter order."""
+    ary, chain_axis, draw_axis = process_chain_none(
+        np.asarray(ary, dtype=float), chain_axis, draw_axis
+    )
+    if ary.ndim != 3 or not ary.size:
+        raise ValueError(
+            "Expected samples with chain, draw and parameter axes. "
+            "Set chain_axis=None for a (draw, parameter) matrix."
+        )
+    return np.moveaxis(ary, (chain_axis, draw_axis), (0, 1))
 
 
 def _prepare_bivariate_inputs(x, y, axis, weights=None):
@@ -1467,6 +1481,134 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
             ravel=False,
         )
         return iqr_ufunc(ary, quantiles=quantiles, round_to=round_to, skipna=skipna)
+
+    def bridge_sampler(
+        self,
+        ary,
+        log_prob_fn,
+        *,
+        chain_axis=-3,
+        draw_axis=-2,
+        method="normal",
+        repetitions=1,
+        batch_size=None,
+        maxiter=1000,
+        random_state=None,
+    ):
+        """Estimate the log marginal likelihood from an array of posterior draws.
+
+        Fits a Gaussian proposal to the first half of each chain and solves the bridge
+        equation of [2]_ on the second half. The Monte Carlo standard error and the
+        threshold of 0.3 used to flag unreliable estimates follow [3]_.
+
+        Parameters
+        ----------
+        ary : array-like
+            Posterior draws with one parameter axis and one or two sample axes.
+            Supply unconstrained draws. The default order is ``(chain, draw, parameter)``.
+        log_prob_fn : callable
+            Joint log density of the parameters and observations, including all
+            normalizing constants. Accepts an array of shape ``(n_points, n_params)``
+            on the input scale and returns an array of shape ``(n_points,)``. Include
+            the log Jacobian if you transformed the draws.
+        chain_axis : int or None, default -3
+            Axis for chains. Set to ``None`` for a ``(draw, parameter)`` matrix.
+        draw_axis : int, default -2
+            Axis for draws within each chain.
+        method : {"normal", "warp3"}, default "normal"
+            Use a Gaussian proposal with the original target density or with the
+            symmetrized target density of Warp-III bridge sampling [1]_.
+        repetitions : int, default 1
+            Number of runs with fresh proposal draws.
+        batch_size : int, optional
+            Maximum number of rows per density evaluation.
+        maxiter : int, default 1000
+            Maximum number of bridge iterations per run.
+        random_state : int or numpy.random.Generator, optional
+            Seed or random number generator for proposal draws.
+
+        Returns
+        -------
+        arviz_stats.base.evidence.BridgeResult
+            Result for the joint parameter vector, with the log marginal likelihood in
+            ``logml`` and its Monte Carlo standard error in ``mcse``.
+
+        References
+        ----------
+        .. [1] Meng and Schilling. *Warp Bridge Sampling*. Journal of Computational and
+           Graphical Statistics. 11(3) (2002) https://doi.org/10.1198/106186002457
+
+        .. [2] Meng and Wong. *Simulating Ratios of Normalizing Constants via a Simple Identity:
+           A Theoretical Exploration*. Statistica Sinica. 6(4) (1996)
+           https://www3.stat.sinica.edu.tw/statistica/j6n4/j6n43/j6n43.htm
+
+        .. [3] Micaletto and Vehtari. *Bridge Sampling Diagnostics*. (2026)
+           arXiv preprint https://arxiv.org/abs/2508.14487
+        """
+        if method not in ("normal", "warp3"):
+            raise ValueError("method must be 'normal' or 'warp3'.")
+
+        for name, value in (
+            ("repetitions", repetitions),
+            ("maxiter", maxiter),
+            ("batch_size", 1 if batch_size is None else batch_size),
+        ):
+            if not isinstance(value, (int, np.integer)) or value < 1:
+                raise ValueError(f"{name} must be a positive integer.")
+        if not callable(log_prob_fn):
+            raise TypeError("log_prob_fn must be callable.")
+
+        x = _bridge_draws(ary, chain_axis, draw_axis)
+        chains, draws, _ = x.shape
+        split = round(draws / 2)
+        if draws - split < 4:
+            raise ValueError("At least four evaluation draws per chain are required for ESS.")
+        if not np.isfinite(x).all():
+            raise ValueError("Draws must be finite.")
+
+        p = x.shape[-1]
+        gaussian = Gaussian.fit(x[:, :split].reshape(-1, p))
+
+        held_out = x[:, split:]
+        n_eff = float(np.median(self.ess(held_out, chain_axis=0, draw_axis=1, method="mean")))
+        if not np.isfinite(n_eff) or n_eff <= 0:
+            raise ValueError("Could not estimate posterior ESS. Check chain mixing.")
+
+        points = held_out.reshape(-1, p)
+        center = gaussian.mean if method == "warp3" else None
+        posterior = log_ratios(points, gaussian.logpdf(points), log_prob_fn, batch_size, center)
+        if not np.isfinite(posterior).all():
+            raise ValueError("The joint density must be finite at all posterior draws.")
+
+        rng = np.random.default_rng(random_state)
+        estimates = np.empty(repetitions)
+        errors = np.full(repetitions, np.nan)
+        iterations = np.empty(repetitions, dtype=int)
+
+        for i in range(repetitions):
+            proposal_draws, logq = gaussian.sample(rng, len(points))
+            proposal = log_ratios(proposal_draws, logq, log_prob_fn, batch_size, center)
+            estimates[i], iterations[i], num, den = solve_bridge(
+                posterior, proposal, n_eff, maxiter
+            )
+            if den is None:
+                continue
+
+            # Only the posterior summands carry within-chain autocorrelation.
+            den_eff = self.ess(den.reshape(chains, -1), method="mean")
+            relative_variance = num.var(ddof=1) / num.size + den.var(ddof=1) / den_eff
+            errors[i] = np.sqrt(np.log1p(relative_variance))
+
+        result = BridgeResult(estimates, errors, iterations, n_eff, chains * draws, p, method)
+        if result.converged and result.warning:
+            warnings.warn(
+                "Bridge sampling MCSE is unavailable or at least 0.3 in one or more runs. "
+                "The estimate may be unreliable. Check posterior coverage and increase draws.",
+                UserWarning,
+                stacklevel=2,
+            )
+
+        return result
 
     def loo(
         self,
