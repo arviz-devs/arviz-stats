@@ -105,3 +105,20 @@ def test_text_loo_pit_calibrated(calibrated_ppc, capsys):
     assert np.isclose(diagnostics["y"]["p_value"], 0.02768, atol=1e-4)
     assert np.isclose(diagnostics["y"]["alpha"], 0.01, atol=1e-2)
     assert diagnostics["y"]["n_obs"] == 100
+
+
+def test_text_loo_pit_subset():
+    # only the first 50 observations of "y" are shifted away from the predictions
+    data = _ppc_data()
+    data["observed_data"]["y"][:50] += 10
+    kwargs = {"show_diagnostics": False, "return_diagnostics": True}
+
+    full = text_loo_pit(data, var_names="y", **kwargs)
+    subset = text_loo_pit(
+        data, var_names="^y", filter_vars="regex", coords={"obs": slice(50, 99)}, **kwargs
+    )
+
+    assert full["y"]["has_errors"] is True
+    assert list(subset) == ["y"]
+    assert subset["y"]["n_obs"] == 50
+    assert subset["y"]["has_errors"] is False

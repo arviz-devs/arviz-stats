@@ -511,7 +511,9 @@ def text_loo_pit(
     _, observed_dist = _process_groups(dt, group, var_names, filter_vars, coords)
     warn_if_binary(observed_dist, None)
 
-    pit_ds = loo_pit(dt, var_names=var_names, pareto_pit=pareto_pit)
+    pit_ds = loo_pit(dt, var_names=list(observed_dist.data_vars), pareto_pit=pareto_pit)
+    if coords is not None:
+        pit_ds = pit_ds.sel(coords)
 
     return _pit_uniformity_check(
         pit_ds,
