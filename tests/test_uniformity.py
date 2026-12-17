@@ -290,12 +290,28 @@ class TestUniformityTestGeneral:
         assert shapley.shape == (2, 3, 80)
         assert shapley_unsorted.shape == (2, 3, 80)
 
-    @pytest.mark.parametrize("method", ["pot_c"])
-    def test_all_pointwise_ps_above_half(self, method):
-        """An evenly spaced grid makes every pointwise p-value >= 0.5."""
-        grid = (np.arange(300) + 0.5) / 300
-        p_value, *_ = array_stats.uniformity_test(grid, method=method)
+    @pytest.mark.parametrize(
+        "method, grid",
+        [("pot_c", (np.arange(300) + 0.5) / 300), ("prit_c", np.arange(1, 102) / 101)],
+    )
+    def test_all_pointwise_ps_above_half(self, method, grid):
+        """Evenly spaced grids make every pointwise p-value >= 0.5.
+
+        Truncation sets every Cauchy value to 0, so the p-value is 0.5
+        and every Shapley value is 0.
+        """
+        p_value, shapley, _ = array_stats.uniformity_test(grid, method=method)
         assert_allclose(p_value, 0.5, atol=1e-10)
+        assert_allclose(shapley, 0, atol=1e-10)
+
+    @pytest.mark.parametrize("method", ["pot_c", "prit_c", "piet_c"])
+    def test_shapley_values_sum_to_statistic(self, method):
+        """Shapley values sum to the Cauchy statistic behind the p-value."""
+        rng = np.random.default_rng(7)
+        x = rng.uniform(size=50)
+        p_value, shapley, _ = array_stats.uniformity_test(x, method=method)
+        statistic = np.tan((0.5 - p_value) * np.pi)
+        assert_allclose(np.sum(shapley), statistic, rtol=1e-8, atol=1e-10)
 
     @pytest.mark.parametrize("method", ["pot_c"])
     def test_batched_with_grid_column(self, method):
