@@ -1521,7 +1521,8 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         repetitions : int, default 1
             Number of runs with fresh proposal draws.
         batch_size : int, optional
-            Maximum number of rows per density evaluation.
+            Maximum number of rows per density evaluation. By default, evaluate all
+            draws in a single batch.
         maxiter : int, default 1000
             Maximum number of bridge iterations per run.
         random_state : int or numpy.random.Generator, optional

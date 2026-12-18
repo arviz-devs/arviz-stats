@@ -1,4 +1,4 @@
-"""Joint density ratios and the Meng–Wong bridge equation."""
+"""Bridge sampling estimates of the marginal likelihood."""
 
 import warnings
 from dataclasses import dataclass
@@ -10,7 +10,7 @@ from scipy.linalg import solve_triangular
 
 @dataclass(frozen=True, eq=False)
 class BridgeResult:
-    """Marginal likelihood estimates from :meth:`arviz_stats.base.array_stats.bridge_sampler`.
+    """Marginal likelihood estimates from bridge sampling.
 
     Repeated runs share the same posterior draws and use fresh proposal draws.
     The reported Monte Carlo standard error (MCSE) describes a typical run.
@@ -78,7 +78,7 @@ class BridgeResult:
         if not self.converged:
             status = "\nThe bridge iteration failed to converge."
         elif self.warning:
-            status = "\nThe estimated Monte Carlo error may be unreliable."
+            status = "\nThe estimate may be unreliable."
 
         unit = "parameter" if self.n_params == 1 else "parameters"
         runs = f", {self.estimates.size} repetitions" if self.estimates.size > 1 else ""

@@ -1,4 +1,4 @@
-"""Test bridge sampling on NumPy arrays."""
+"""Test bridge sampling on arrays."""
 
 import numpy as np
 import pytest
@@ -95,7 +95,7 @@ def test_mcse_matches_spread_of_independent_fits():
     np.testing.assert_allclose(logml.std(), mcse.mean(), rtol=0.15)
 
 
-def test_autocorrelated_draws_match_r():
+def test_autocorrelated_draws():
     noise = np.random.default_rng(6).normal(size=(4, 400, 2))
     x = signal.lfilter([np.sqrt(0.51)], [1, -0.7], noise, axis=1)
 
