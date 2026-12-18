@@ -3,7 +3,14 @@
 from collections import namedtuple
 
 import numpy as np
-from arviz_base import convert_to_datatree, dataset_to_dataarray, extract, rcParams
+from arviz_base import (
+    convert_to_dataset,
+    convert_to_datatree,
+    dataset_to_dataarray,
+    extract,
+    rcParams,
+)
+from arviz_base.validate import validate_sample_dims
 from scipy.spatial import cKDTree
 from scipy.stats import wasserstein_distance, wasserstein_distance_nd
 
@@ -23,6 +30,7 @@ def bayesian_r2(
     ci_prob=None,
     circular=False,
     round_to=None,
+    sample_dims=None,
 ):
     r"""Bayesian :math:`R^2` for regression models.
 
@@ -95,6 +103,9 @@ def bayesian_r2(
         If string of the form '2g' number of significant digits to round the result.
         Defaults to rcParams["stats.round_to"] if None. Use the string "None" or "none" to
         return raw numbers.
+    sample_dims : str or sequence of hashable, optional
+        Dimensions to be considered sample dimensions.
+        Defaults to the ``sample_dims`` attribute of `group` or ``rcParams["data.sample_dims"]``.
 
     Returns
     -------
@@ -150,13 +161,16 @@ def bayesian_r2(
     if round_to is None:
         round_to = rcParams["stats.round_to"]
 
-    mu_pred = extract(data, group=group, var_names=pred_mean)
+    sample_dims = validate_sample_dims(sample_dims, data=convert_to_dataset(data, group=group))
+    mu_pred = extract(
+        data, group=group, var_names=pred_mean, sample_dims=sample_dims, combined=False
+    )
     if scale is not None:
-        scale = extract(data, group=group, var_names=scale)
+        scale = extract(data, group=group, var_names=scale, sample_dims=sample_dims, combined=False)
 
     r_squared = mu_pred.azstats.bayesian_r2(
-        scale=scale, sample_dims="sample", scale_kind=scale_kind, circular=circular
-    ).values
+        scale=scale, sample_dims=sample_dims, scale_kind=scale_kind, circular=circular
+    ).values.ravel()
 
     if summary:
         return _summary_r2("bayesian", r_squared, point_estimate, ci_kind, ci_prob, round_to)
@@ -175,6 +189,7 @@ def residual_r2(
     ci_prob=None,
     circular=False,
     round_to=None,
+    sample_dims=None,
 ):
     r"""Residual :math:`R^2` for Bayesian regression models.
 
@@ -240,6 +255,9 @@ def residual_r2(
         If string of the form '2g' number of significant digits to round the result.
         Defaults to rcParams["stats.round_to"] if None. Use the string "None" or "none" to
         return raw numbers.
+    sample_dims : str or sequence of hashable, optional
+        Dimensions to be considered sample dimensions.
+        Defaults to the ``sample_dims`` attribute of `group` or ``rcParams["data.sample_dims"]``.
 
     Returns
     -------
@@ -289,11 +307,14 @@ def residual_r2(
     y_true = extract(
         data, group="observed_data", var_names=obs_name, combined=False, sample_dims=[]
     )
-    mu_pred = extract(data, group=group, var_names=pred_mean)
+    sample_dims = validate_sample_dims(sample_dims, data=convert_to_dataset(data, group=group))
+    mu_pred = extract(
+        data, group=group, var_names=pred_mean, sample_dims=sample_dims, combined=False
+    )
 
     r_squared = mu_pred.azstats.residual_r2(
-        y_obs=y_true, sample_dims="sample", circular=circular
-    ).values
+        y_obs=y_true, sample_dims=sample_dims, circular=circular
+    ).values.ravel()
 
     if summary:
         return _summary_r2("residual", r_squared, point_estimate, ci_kind, ci_prob, round_to)
@@ -607,12 +628,11 @@ def _extract_and_reindex(data, group, var_names, sample_dims, num_samples, rando
         random_seed=random_seed,
         keep_dataset=True,
     )
-    n_samples = extracted.sizes["sample"]
-    return (
-        extracted.reset_index("sample")
-        .drop_vars(sample_dims)
-        .assign_coords(sample=range(n_samples))
-    )
+    (sample_dim,) = extracted.attrs["sample_dims"]
+    extracted = extracted.drop_vars(
+        [name for name, coord in extracted.coords.items() if sample_dim in coord.dims]
+    ).rename({sample_dim: "sample"})
+    return extracted.assign_coords(sample=range(extracted.sizes["sample"]))
 
 
 def _kld(ary0, ary1):
