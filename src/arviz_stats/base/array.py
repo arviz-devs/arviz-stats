@@ -13,7 +13,7 @@ from scipy.linalg import solve_triangular
 
 from arviz_stats.base.density import _DensityBase
 from arviz_stats.base.diagnostics import _DiagnosticsBase
-from arviz_stats.base.evidence import BridgeResult, Gaussian, log_ratios, solve_bridge
+from arviz_stats.base.evidence import Gaussian, log_ratios, solve_bridge
 from arviz_stats.base.stats_utils import make_ufunc
 
 
@@ -1530,9 +1530,17 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
 
         Returns
         -------
-        arviz_stats.base.evidence.BridgeResult
-            Result for the joint parameter vector, with the log marginal likelihood in
-            ``logml`` and its Monte Carlo standard error in ``mcse``.
+        estimates : array-like
+            Log marginal likelihood for each run, with ``NaN`` for runs that failed
+            to converge.
+        standard_errors : array-like
+            Log-scale Monte Carlo standard error for each run, adjusted for
+            autocorrelation within chains.
+        iterations : array-like
+            Number of bridge iterations in each run.
+        n_eff : float
+            Effective sample size used for the bridge weights. This is the median
+            effective sample size of the parameter means on the second half of each chain.
 
         References
         ----------
@@ -1583,7 +1591,7 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
 
         rng = np.random.default_rng(random_state)
         estimates = np.empty(repetitions)
-        errors = np.full(repetitions, np.nan)
+        standard_errors = np.full(repetitions, np.nan)
         iterations = np.empty(repetitions, dtype=int)
 
         for i in range(repetitions):
@@ -1598,10 +1606,9 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
             # Only the posterior summands carry within-chain autocorrelation.
             den_eff = self.ess(den.reshape(chains, -1), method="mean")
             relative_variance = num.var(ddof=1) / num.size + den.var(ddof=1) / den_eff
-            errors[i] = np.sqrt(np.log1p(relative_variance))
+            standard_errors[i] = np.sqrt(np.log1p(relative_variance))
 
-        result = BridgeResult(estimates, errors, iterations, n_eff, chains * draws, p, method)
-        if result.converged and result.warning:
+        if np.isfinite(estimates).all() and not np.all(standard_errors < 0.3):
             warnings.warn(
                 "Bridge sampling MCSE is unavailable or at least 0.3 in one or more runs. "
                 "The estimate may be unreliable. Check posterior coverage and increase draws.",
@@ -1609,7 +1616,7 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
                 stacklevel=2,
             )
 
-        return result
+        return estimates, standard_errors, iterations, n_eff
 
     def loo(
         self,

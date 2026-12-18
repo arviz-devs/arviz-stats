@@ -1,4 +1,4 @@
-"""Bridge sampling estimates of the marginal likelihood."""
+"""Gaussian proposal, density ratios and bridge equation for bridge sampling."""
 
 import warnings
 from dataclasses import dataclass
@@ -6,92 +6,6 @@ from dataclasses import dataclass
 import numpy as np
 from scipy import special
 from scipy.linalg import solve_triangular
-
-
-@dataclass(frozen=True, eq=False)
-class BridgeResult:
-    """Marginal likelihood estimates from bridge sampling.
-
-    Repeated runs share the same posterior draws and use fresh proposal draws.
-    The reported Monte Carlo standard error (MCSE) describes a typical run.
-
-    Attributes
-    ----------
-    logml : float
-        Estimated log marginal likelihood, summarized by the median across runs.
-    mcse : float
-        Median log-scale MCSE across runs.
-    estimates : ndarray
-        Log marginal likelihood for each run, with ``NaN`` for runs that failed
-        to converge.
-    standard_errors : ndarray
-        Log-scale MCSE for each run, adjusted for autocorrelation within chains.
-    iterations : ndarray
-        Number of bridge iterations in each run.
-    n_eff : float
-        Effective sample size (ESS) used for the bridge weights. This is the
-        median ESS of the parameter means, computed on the held-out draws.
-    n_samples : int
-        Total number of posterior draws before splitting the chains.
-    n_params : int
-        Number of free parameters.
-    method : {"normal", "warp3"}
-        Bridge sampling method.
-    converged : bool
-        Whether every run converged to a finite estimate.
-    warning : bool
-        Whether any run failed to converge or had an MCSE that was unavailable
-        or at least 0.3.
-    """
-
-    estimates: np.ndarray
-    standard_errors: np.ndarray
-    iterations: np.ndarray
-    n_eff: float
-    n_samples: int
-    n_params: int
-    method: str
-
-    @property
-    def logml(self):
-        """Estimated log marginal likelihood, summarized by the median across runs."""
-        return float(np.median(self.estimates))
-
-    @property
-    def mcse(self):
-        """Median log-scale Monte Carlo standard error across runs."""
-        return float(np.median(self.standard_errors))
-
-    @property
-    def converged(self):
-        """Whether every run converged to a finite estimate."""
-        return bool(np.isfinite(self.estimates).all())
-
-    @property
-    def warning(self):
-        """True if a run failed to converge or its MCSE was unavailable or at least 0.3."""
-        return not self.converged or not np.all(self.standard_errors < 0.3)
-
-    def __str__(self):
-        """Format the log estimate and its error on the same scale."""
-        status = ""
-        if not self.converged:
-            status = "\nThe bridge iteration failed to converge."
-        elif self.warning:
-            status = "\nThe estimate may be unreliable."
-
-        unit = "parameter" if self.n_params == 1 else "parameters"
-        runs = f", {self.estimates.size} repetitions" if self.estimates.size > 1 else ""
-        return (
-            f"Bridge sampling ({self.method}, {self.n_samples} draws, "
-            f"{self.n_params} {unit}{runs})\n"
-            f"Log marginal likelihood  {self.logml:.10g}\n"
-            f"Log-scale MCSE           {self.mcse:.4g}{status}"
-        )
-
-    def __repr__(self):
-        """Display the evidence summary in interactive sessions."""
-        return str(self)
 
 
 @dataclass

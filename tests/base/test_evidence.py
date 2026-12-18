@@ -26,23 +26,24 @@ def test_normal_location(method):
         mu = points[:, 0]
         return stats.norm.logpdf(mu) + stats.norm.logpdf(2, mu)
 
-    result = array_stats.bridge_sampler(x, joint, method=method, random_state=1)
+    logml, mcse, _, n_eff = array_stats.bridge_sampler(x, joint, method=method, random_state=1)
 
     expected = stats.norm.logpdf(2, scale=np.sqrt(2))
-    np.testing.assert_allclose(result.logml, expected, atol=0.002)
-    assert result.converged and not result.warning
+    np.testing.assert_allclose(logml, expected, atol=0.002)
+    np.testing.assert_allclose(n_eff, 4000, rtol=0.1)
+    assert mcse[0] < 0.3
 
 
 def test_correlated_target_and_single_chain():
     target = stats.multivariate_normal([3, -1], [[1, 1.8], [1.8, 4]])
     x = target.rvs((4, 1000), random_state=5)
 
-    result = array_stats.bridge_sampler(x, target.logpdf, random_state=1)
-    np.testing.assert_allclose(result.logml, 0, atol=0.01)
+    logml, *_ = array_stats.bridge_sampler(x, target.logpdf, random_state=1)
+    np.testing.assert_allclose(logml, 0, atol=0.01)
 
-    matrix = array_stats.bridge_sampler(x[0], target.logpdf, chain_axis=None, random_state=1)
-    expected = array_stats.bridge_sampler(x[:1], target.logpdf, random_state=1)
-    assert matrix.logml == expected.logml
+    matrix, *_ = array_stats.bridge_sampler(x[0], target.logpdf, chain_axis=None, random_state=1)
+    expected, *_ = array_stats.bridge_sampler(x[:1], target.logpdf, random_state=1)
+    np.testing.assert_array_equal(matrix, expected)
 
     with pytest.raises(ValueError, match="chain_axis=None"):
         array_stats.bridge_sampler(x[0], target.logpdf)
@@ -54,11 +55,11 @@ def test_warp3_on_skewed_target():
     def joint(points):
         return stats.loggamma.logpdf(points, 0.7).sum(axis=1)
 
-    normal = array_stats.bridge_sampler(x, joint, random_state=1)
-    warp = array_stats.bridge_sampler(x, joint, method="warp3", random_state=1)
+    logml, mcse, *_ = array_stats.bridge_sampler(x, joint, random_state=1)
+    warp, warp_mcse, *_ = array_stats.bridge_sampler(x, joint, method="warp3", random_state=1)
 
-    np.testing.assert_allclose([normal.logml, warp.logml], 0, atol=0.05)
-    assert warp.mcse < 0.8 * normal.mcse
+    np.testing.assert_allclose([logml, warp], 0, atol=0.05)
+    assert warp_mcse[0] < 0.8 * mcse[0]
 
 
 def test_density_modifies_its_input():
@@ -73,24 +74,23 @@ def test_density_modifies_its_input():
         np.exp(points, out=points)
         return log_prob
 
-    expected = array_stats.bridge_sampler(x, joint, method="warp3", random_state=1)
-    result = array_stats.bridge_sampler(x, joint_in_place, method="warp3", random_state=1)
+    expected, *_ = array_stats.bridge_sampler(x, joint, method="warp3", random_state=1)
+    logml, *_ = array_stats.bridge_sampler(x, joint_in_place, method="warp3", random_state=1)
 
-    assert result.logml == expected.logml
+    np.testing.assert_array_equal(logml, expected)
     np.testing.assert_array_equal(x, original)
 
 
 def test_mcse_matches_spread_of_independent_fits():
     rng = np.random.default_rng(3)
-    logml = np.empty(300)
-    mcse = np.empty(300)
+    logml = np.empty((300, 1))
+    mcse = np.empty((300, 1))
 
     for i in range(300):
         x = stats.loggamma.rvs(0.7, size=(4, 500, 2), random_state=rng)
-        result = array_stats.bridge_sampler(
+        logml[i], mcse[i], *_ = array_stats.bridge_sampler(
             x, lambda v: stats.loggamma.logpdf(v, 0.7).sum(axis=1), random_state=rng
         )
-        logml[i], mcse[i] = result.logml, result.mcse
 
     np.testing.assert_allclose(logml.std(), mcse.mean(), rtol=0.15)
 
@@ -99,12 +99,12 @@ def test_autocorrelated_draws():
     noise = np.random.default_rng(6).normal(size=(4, 400, 2))
     x = signal.lfilter([np.sqrt(0.51)], [1, -0.7], noise, axis=1)
 
-    result = array_stats.bridge_sampler(
+    logml, mcse, *_ = array_stats.bridge_sampler(
         x, lambda v: stats.t.logpdf(v, 5).sum(axis=1), random_state=1
     )
 
-    np.testing.assert_allclose(result.logml, -0.0209516686, rtol=1e-6)
-    np.testing.assert_allclose(result.mcse, 0.0133379033, rtol=1e-6)
+    np.testing.assert_allclose(logml, -0.0209516686, rtol=1e-6)
+    np.testing.assert_allclose(mcse, 0.0133379033, rtol=1e-6)
 
 
 def test_batching_and_log_density_shift():
@@ -116,10 +116,10 @@ def test_batching_and_log_density_shift():
         return stats.t.logpdf(points, 7).sum(axis=1)
 
     options = {"repetitions": 3, "random_state": 42}
-    a = array_stats.bridge_sampler(x, joint, **options)
+    logml, mcse, iterations, _ = array_stats.bridge_sampler(x, joint, **options)
 
     sizes.clear()
-    b = array_stats.bridge_sampler(
+    shifted, shifted_mcse, *_ = array_stats.bridge_sampler(
         x.transpose(2, 0, 1),
         lambda v: joint(v) - 1e8,
         chain_axis=1,
@@ -129,35 +129,34 @@ def test_batching_and_log_density_shift():
     )
 
     assert max(sizes) == 64
-    np.testing.assert_allclose(b.estimates + 1e8, a.estimates, atol=1e-6)
-    np.testing.assert_allclose(b.standard_errors, a.standard_errors, atol=1e-8)
-    assert a.logml == np.median(a.estimates)
-    assert a.estimates.shape == (3,)
-    assert a.estimates.std() > 0
-    assert a != b
+    np.testing.assert_allclose(shifted + 1e8, logml, atol=1e-6)
+    np.testing.assert_allclose(shifted_mcse, mcse, atol=1e-8)
+    assert logml.shape == mcse.shape == iterations.shape == (3,)
+    assert logml.std() > 0
 
 
 def test_nonconvergence_is_reported():
     x = np.random.default_rng(28).standard_t(6, (4, 300, 1))
 
     with pytest.warns(UserWarning, match="converge"):
-        result = array_stats.bridge_sampler(
+        logml, mcse, iterations, _ = array_stats.bridge_sampler(
             x, lambda v: stats.t.logpdf(v[:, 0], 6), random_state=7, maxiter=1
         )
 
-    assert not result.converged and result.warning
-    assert np.isnan(result.logml) and np.isnan(result.mcse)
+    np.testing.assert_array_equal(logml, np.nan)
+    np.testing.assert_array_equal(mcse, np.nan)
+    np.testing.assert_array_equal(iterations, 1)
 
 
 def test_large_mcse_is_reported():
     x = np.random.default_rng(1).normal(size=(4, 50, 60))
 
     with pytest.warns(UserWarning, match="MCSE"):
-        result = array_stats.bridge_sampler(
+        logml, mcse, *_ = array_stats.bridge_sampler(
             x, lambda v: stats.norm.logpdf(v).sum(axis=1), random_state=1
         )
 
-    assert result.converged and result.warning
+    assert np.isfinite(logml[0]) and mcse[0] >= 0.3
 
 
 def test_invalid_density_or_singular_fit():
