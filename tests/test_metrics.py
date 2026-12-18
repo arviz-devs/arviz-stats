@@ -348,6 +348,20 @@ def test_kl_divergence_not_shared_vars(fake_dt):
         kl_divergence(fake_dt.posterior["a"], fake_dt.posterior["b"])
 
 
+@pytest.mark.parametrize("func", [wasserstein, kl_divergence])
+def test_single_sample_dim(centered_eight, non_centered_eight, func):
+    post1 = centered_eight.posterior.to_dataset()
+    post2 = non_centered_eight.posterior.to_dataset()
+    expected = func(post1.isel(chain=[0]), post2.isel(chain=[0]), round_to="None")
+    result = func(
+        post1.isel(chain=0, drop=True),
+        post2.isel(chain=0, drop=True),
+        sample_dims=["draw"],
+        round_to="None",
+    )
+    assert_almost_equal(result, expected)
+
+
 def test_kl_divergence_repeated_draws():
     rng = np.random.default_rng(0)
     draws = np.repeat(rng.normal(size=(4, 250)), 2, axis=1)
