@@ -441,6 +441,17 @@ def test_mcse_array_circular_2pi_shifts(rng):
         np.testing.assert_allclose(mcse_hat0, mcse_hat1, rtol=1e-6)
 
 
+def test_mcse_sd_array_circular_wrapped(rng):
+    # draws around pi, stored in [-pi, pi), so they wrap; mod 2pi gives the same
+    # angles as one contiguous block, where the linear MCSE of the sd applies
+    ary = rng.vonmises(mu=np.pi, kappa=20, size=(4, 1000))
+    expected = array_stats.mcse(np.mod(ary, 2 * np.pi), method="sd")
+    shifted = ary + 2 * np.pi * np.arange(4)[:, None]
+    for draws in (ary, shifted):
+        mcse_hat = array_stats.mcse(draws, method="sd", circular=True)
+        np.testing.assert_allclose(mcse_hat, expected, rtol=1e-6)
+
+
 def test_rhat_circular_2pi_shifts(rng):
     ary = rng.vonmises(mu=np.pi - 0.1, kappa=50, size=(4, 1000))
     shifted = ary + 2 * np.pi * np.array([0, 1, -1, 2])[:, None]

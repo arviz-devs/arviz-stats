@@ -285,11 +285,13 @@ class _DiagnosticsBase(_CoreBase):
         mcse_mean_value = sd / np.sqrt(ess)
         return mcse_mean_value
 
-    def _mcse_sd(self, ary):
+    def _mcse_sd(self, ary, circular=False):
         """Compute the Markov Chain sd error."""
         ary = np.asarray(ary)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 1}):
             return np.nan
+        if circular:
+            ary = self._circular_center(ary)
         sims_c = ary - ary.mean()
         ess = self._ess_mean((sims_c) ** 2)
         evar = (sims_c**2).mean()

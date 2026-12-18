@@ -329,11 +329,9 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         ary, chain_axis, draw_axis = process_chain_none(ary, chain_axis, draw_axis)
         ary, _ = process_ary_axes(ary, [chain_axis, draw_axis])
         mcse_func = getattr(self, f"_mcse_{method}")
-        func_kwargs = {}
+        func_kwargs = {"circular": circular}
         if prob is not None:
             func_kwargs["prob"] = prob
-        if method != "sd":
-            func_kwargs["circular"] = circular
         mcse_array = make_ufunc(mcse_func, n_output=1, n_input=1, n_dims=2, ravel=False)
         return mcse_array(ary, **func_kwargs)
 
