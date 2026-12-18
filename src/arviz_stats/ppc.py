@@ -75,19 +75,26 @@ def _process_groups(dt, group, var_names, filter_vars, coords):
 
 def _top_points(pit, shapley, suspicious, max_points):
     """Select the most suspicious observations, sorted by decreasing Shapley contribution."""
-    flat_suspicious = suspicious.values.ravel()
     flat_shapley = shapley.values.ravel()
     flat_pit = pit.values.ravel()
 
-    indices = np.flatnonzero(flat_suspicious)
-    if indices.size == 0:
-        return [], []
+    indices = np.flatnonzero(suspicious.values)
     order = np.argsort(-flat_shapley[indices], kind="stable")
     if max_points is not None:
         order = order[:max_points]
     indices = indices[order]
+    positions = np.unravel_index(indices, pit.shape)
 
-    return indices, flat_pit[indices]
+    return [
+        {
+            "coords": {
+                dim: pit[dim].values[pos[i]].item() for dim, pos in zip(pit.dims, positions)
+            },
+            "pit": float(flat_pit[idx]),
+            "shapley": float(flat_shapley[idx]),
+        }
+        for i, idx in enumerate(indices)
+    ]
 
 
 def _interpret_pit(pit_values):
@@ -157,7 +164,7 @@ def _pit_uniformity_check(
             name=var,
         )
         suspicious = (shapley > gamma) & (p_value < alpha)
-        obs_index, percentile = _top_points(pit, shapley, suspicious, max_points)
+        top_points = _top_points(pit, shapley, suspicious, max_points)
         has_errors = p_value < alpha
 
         diagnostics[var] = {
@@ -167,7 +174,7 @@ def _pit_uniformity_check(
             "n_obs": n_obs,
             "has_errors": has_errors,
             "suspicious": suspicious,
-            "top_points": {"obs_index": obs_index, "percentile": percentile},
+            "top_points": top_points,
         }
 
         n_flagged = int(np.count_nonzero(np.asarray(suspicious)))
@@ -183,13 +190,16 @@ def _pit_uniformity_check(
             f"Deviation from uniformity detected. {n_flagged} of {n_obs} observations flagged"
         )
         msg.append(f"Interpretation: {_interpret_pit(pit)}")
-        if n_flagged > max_points:
-            msg.append(f"Showing only top {max_points} flagged observations (index, percentile):")
+        if max_points is not None and n_flagged > max_points:
+            msg.append(
+                f"Showing only top {max_points} flagged observations (coordinates, percentile):"
+            )
         else:
-            msg.append("Showing all flagged observations (index, percentile):")
-        n_digits = len(str(max(obs_index)))
-        for i, idx in enumerate(obs_index):
-            msg.append(f"  {idx:{n_digits}d} {percentile[i]:>6.1%}")
+            msg.append("Showing all flagged observations (coordinates, percentile):")
+        labels = [", ".join(str(v) for v in point["coords"].values()) for point in top_points]
+        width = max((len(label) for label in labels), default=0)
+        for label, point in zip(labels, top_points):
+            msg.append(f"  {label:>{width}} {point['pit']:>6.1%}")
 
     if show_diagnostics:
         print("\n".join(msg), file=sys.stdout)
@@ -307,8 +317,9 @@ def text_ppc_pit(
         Defaults to ``rcParams["stats.envelope_prob"]``.
     gamma : float, default 0
         Minimum Shapley contribution for an observation to be flagged as suspicious.
-    max_points : int, default 10
+    max_points : int or None, default 10
         Maximum number of suspicious observations to report per variable.
+        If None, all of them are reported.
     show_diagnostics : bool, default True
         If True, print the diagnostic messages to stdout.
     return_diagnostics : bool, default False
@@ -436,8 +447,9 @@ def text_loo_pit(
         Defaults to ``rcParams["stats.envelope_prob"]``.
     gamma : float, default 0
         Minimum Shapley contribution for an observation to be flagged as suspicious.
-    max_points : int, default 10
+    max_points : int or None, default 10
         Maximum number of suspicious observations to report per variable.
+        If None, all of them are reported.
     show_diagnostics : bool, default True
         If True, print the diagnostic messages to stdout.
     return_diagnostics : bool, default False
@@ -501,7 +513,7 @@ def text_loo_pit(
         sample_dims = ["chain", "draw"]
     else:
         warnings.warn(
-            "'sample_dims' is currently not supported in plot_loo_pit and will be ignored"
+            "'sample_dims' is currently not supported in text_loo_pit and will be ignored"
         )
     validate_uni_test_method(method)
     alpha = 1 - validate_or_use_rcparam(envelope_prob, "stats.envelope_prob")
@@ -511,7 +523,9 @@ def text_loo_pit(
     _, observed_dist = _process_groups(dt, group, var_names, filter_vars, coords)
     warn_if_binary(observed_dist, None)
 
-    pit_ds = loo_pit(dt, var_names=var_names, pareto_pit=pareto_pit)
+    pit_ds = loo_pit(dt, var_names=list(observed_dist.data_vars), pareto_pit=pareto_pit)
+    if coords is not None:
+        pit_ds = pit_ds.sel(coords)
 
     return _pit_uniformity_check(
         pit_ds,

@@ -105,3 +105,22 @@ def test_text_loo_pit_calibrated(calibrated_ppc, capsys):
     assert np.isclose(diagnostics["y"]["p_value"], 0.02768, atol=1e-4)
     assert np.isclose(diagnostics["y"]["alpha"], 0.01, atol=1e-2)
     assert diagnostics["y"]["n_obs"] == 100
+
+
+def test_text_loo_pit_subset(calibrated_ppc, capsys):
+    calibrated_ppc["observed_data"]["y"].values[60:70] += 10
+    diagnostics = text_loo_pit(
+        calibrated_ppc,
+        var_names="^y",
+        filter_vars="regex",
+        coords={"obs": slice(50, 99)},
+        return_diagnostics=True,
+    )
+    output = capsys.readouterr().out
+
+    assert list(diagnostics) == ["y"]
+    assert diagnostics["y"]["n_obs"] == 50
+    top_points = diagnostics["y"]["top_points"]
+    assert top_points
+    assert all(60 <= point["coords"]["obs"] < 70 for point in top_points)
+    assert "\n  60 100.0%" in output
