@@ -241,6 +241,39 @@ def test_point_interval_unique_stacked_sample_dim(binary_datatree):
     assert_allclose(result["y"].values, expected["y"].values)
 
 
+@pytest.mark.parametrize(
+    "func",
+    [
+        lambda dt: isotonic_fit(dt, ["y"], "posterior_predictive", 0.94),
+        lambda dt: point_interval_unique(dt.posterior_predictive.dataset, 0.94, "mean"),
+        lambda dt: point_unique(dt.observed_data.dataset),
+    ],
+    ids=["isotonic_fit", "point_interval_unique", "point_unique"],
+)
+def test_single_sample_dim(binary_datatree, func):
+    pred = binary_datatree.posterior_predictive["y"].values
+    obs = {"y": binary_datatree.observed_data["y"].values}
+    one_chain = azb.from_dict({"posterior_predictive": {"y": pred[:1]}, "observed_data": obs})
+    expected = func(one_chain)
+    single_dim = azb.from_dict(
+        {"posterior_predictive": {"y": pred[0]}, "observed_data": obs}, sample_dims=["draw"]
+    )
+    with azb.rc_context({"data.sample_dims": ["draw"]}):
+        result = func(single_dim)
+    assert result["y"].dims == expected["y"].dims
+    assert_allclose(result["y"].values, expected["y"].values)
+
+
+def test_isotonic_fit_sample_dims(binary_datatree):
+    expected = isotonic_fit(binary_datatree, ["y"], "posterior_predictive", 0.94)
+    stacked = binary_datatree.copy()
+    stacked["posterior_predictive"] = binary_datatree.posterior_predictive.dataset.stack(
+        sample=("chain", "draw")
+    )
+    result = isotonic_fit(stacked, ["y"], "posterior_predictive", 0.94, sample_dims="sample")
+    assert_allclose(result["y"].values, expected["y"].values)
+
+
 def test_point_unique(binary_datatree):
     result = point_unique(binary_datatree.observed_data.dataset)
     assert "y" in result.data_vars
