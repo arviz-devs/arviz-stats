@@ -144,9 +144,9 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         max_modes : int, default 10
         skipna : bool, default False
         **kwargs
-            Only used for multimodal methods with continuous data.
-            Passed to kde computation with a ``bw`` default of "taylor" for
-            circular data, "isj" otherwise.
+            For continuous data, multimodal methods pass keywords to KDE with a ``bw`` default
+            of "taylor" for circular data, "isj" otherwise.
+            For discrete data, ``method="multimodal"`` accepts equal-width histogram ``bins``.
         """
         if not 1 >= prob > 0:
             raise ValueError("The value of `prob` must be in the (0, 1] interval.")
