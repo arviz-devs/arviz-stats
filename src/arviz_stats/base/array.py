@@ -144,9 +144,9 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         max_modes : int, default 10
         skipna : bool, default False
         **kwargs
-            Only used for multimodal methods with continuous data.
-            Passed to kde computation with a ``bw`` default of "taylor" for
-            circular data, "isj" otherwise.
+            For continuous data, multimodal methods pass keywords to KDE with a ``bw`` default
+            of "taylor" for circular data, "isj" otherwise.
+            For discrete data, ``method="multimodal"`` accepts equal-width histogram ``bins``.
         """
         if not 1 >= prob > 0:
             raise ValueError("The value of `prob` must be in the (0, 1] interval.")
@@ -526,13 +526,23 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         mask = np.isfinite(width) & (width > 0)
 
         valid_n_bins = np.ceil((x_max[mask] - x_min[mask]) / width[mask])
-        n_bins = max(1, int(np.ceil(np.mean(valid_n_bins)))) if valid_n_bins.size else 1
         constant = x_min == x_max
+        is_discrete = ary.dtype.kind in "iub"
+        if is_discrete:
+            # keep each slice's integer width, narrower slices get zero width bins on the right
+            n_bins = max(1, int(np.max(valid_n_bins)))
+            last_edge = np.where(constant, np.inf, x_min + width * np.ceil((x_max - x_min) / width))
+            x_max = np.where(constant, x_max, x_min + width * n_bins)
+        else:
+            n_bins = max(1, int(np.ceil(np.mean(valid_n_bins)))) if valid_n_bins.size else 1
         if np.any(constant):
             warnings.warn("Your data appears to have a single value or no finite values")
             x_min = np.where(constant, x_min - 1e-6, x_min)
             x_max = np.where(constant, x_max + 1e-6, x_max)
-        return np.moveaxis(np.linspace(x_min, x_max, n_bins + 1), 0, -1)
+        bins = np.moveaxis(np.linspace(x_min, x_max, n_bins + 1), 0, -1)
+        if is_discrete:
+            bins = np.minimum(bins, last_edge[..., None])
+        return bins
 
     def _get_bivariate_counts(self, x, y, axis, weights=None, bounds=None):
         """Compute default in 2D.
@@ -1706,6 +1716,57 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         log_weights = log_weights.reshape(*log_weights.shape[:-n_sample_dims], sample_size)
 
         return self._loo_pit(ary, y_obs, log_weights, rng=rng, pareto_pit=pareto_pit)
+
+    def loo_resample(
+        self,
+        ary,
+        log_weights,
+        chain_axis=-2,
+        draw_axis=-1,
+        random_state=None,
+    ):
+        """Resample posterior or posterior predictive draws using PSIS-LOO weights.
+
+        Parameters
+        ----------
+        ary : array-like
+            Posterior or posterior predictive samples. Broadcast against `log_weights`
+            after moving sample axes to the end. The same draw indices are used
+            along non-sample axes over which `log_weights` is broadcast.
+        log_weights : array-like
+            Pre-computed PSIS log weights.
+        chain_axis : int or None, default -2
+            Axis for chains. If None, `ary` and `log_weights` have no chain axis.
+        draw_axis : int, default -1
+            Axis for draws.
+        random_state : int or Generator, optional
+            Random seed or Generator for resampling. If None, uses seed 31247.
+
+        Returns
+        -------
+        resampled : ndarray
+            Resampled draws with shape ``(*obs_shape, n_samples)``, where
+            ``n_samples`` is the total number of input samples across sample axes.
+        """
+        ary = np.asarray(ary)
+        log_weights = np.asarray(log_weights, dtype=float)
+        ary, log_weights, chain_axis, draw_axis = process_chain_none_multi(
+            ary, log_weights, chain_axis=chain_axis, draw_axis=draw_axis
+        )
+        ary, axes = process_ary_axes(ary, [chain_axis, draw_axis])
+        log_weights, _ = process_ary_axes(log_weights, [chain_axis, draw_axis])
+
+        if random_state is None:
+            rng = np.random.default_rng(31247)
+        else:
+            rng = np.random.default_rng(random_state)
+
+        n_sample_dims = len(axes)
+        sample_size = int(np.prod(ary.shape[-n_sample_dims:]))
+        ary = ary.reshape(*ary.shape[:-n_sample_dims], sample_size)
+        log_weights = log_weights.reshape(*log_weights.shape[:-n_sample_dims], sample_size)
+
+        return self._loo_resample(ary, log_weights, rng=rng)
 
     def loo_expectation(
         self,

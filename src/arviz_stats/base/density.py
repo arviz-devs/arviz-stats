@@ -42,7 +42,7 @@ class _DensityBase(_CoreBase):
         x_len = len(x)
 
         even_increasing = np.arange(0, x_len, 2)
-        odd_decreasing = np.arange(x_len - 1, 0, -2)
+        odd_decreasing = np.arange(1, x_len, 2)[::-1]
 
         x = np.concatenate((x[even_increasing], x[odd_decreasing]))
 
@@ -880,7 +880,7 @@ class _DensityBase(_CoreBase):
         cauchy_vals = np.tan((0.5 - ps) * np.pi)
         p_value = self._cauchy_combination(ps, cauchy_vals, truncate=True)
 
-        shapley_vals = self._shapley_mean(cauchy_vals)
+        shapley_vals = self._shapley_mean(np.where(ps < 0.5, cauchy_vals, 0.0))
 
         shapley_unsorted = np.empty_like(shapley_vals)
         shapley_unsorted[sort_idx] = shapley_vals
@@ -907,7 +907,7 @@ class _DensityBase(_CoreBase):
 
         cauchy_vals = np.tan((0.5 - ps) * np.pi)
         p_value = self._cauchy_combination(ps, cauchy_vals, truncate=True)
-        shapley_vals = self._shapley_mean(cauchy_vals)
+        shapley_vals = self._shapley_mean(np.where(ps < 0.5, cauchy_vals, 0.0))
 
         shapley_unsorted = np.empty_like(shapley_vals)
         shapley_unsorted[sort_idx] = shapley_vals

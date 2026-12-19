@@ -344,7 +344,15 @@ class _CoreBase:
                 ary = ary[finite]
                 if weights is not None:
                     weights = weights[finite]
-        return np.histogram(ary, bins=bins, range=range, weights=weights, density=density)
+        counts, edges = np.histogram(ary, bins=bins, range=range, weights=weights)
+        if not density:
+            return counts, edges
+        # zero width bins pad batched integer histograms and get density 0
+        widths = np.diff(edges)
+        hist = np.divide(
+            counts, widths * counts.sum(), out=np.zeros(widths.shape), where=widths > 0
+        )
+        return hist, edges
 
     def _histogram2d(self, x, y, bins=10, range=None, weights=None, density=True):
         return np.histogram2d(
@@ -511,6 +519,10 @@ class _CoreBase:
             hdi_intervals, interval_probs = self._hdi_from_bin_probabilities(
                 bins, bin_probs, prob, circular, dx
             )
+            # bins are the cell centers, the intervals go up to the cell edges
+            hdi_intervals = hdi_intervals + np.array([-dx / 2, dx / 2])
+            if circular:
+                hdi_intervals = self._circular_standardize(hdi_intervals)
 
         return self._pad_hdi_to_maxmodes(hdi_intervals, interval_probs, max_modes)
 
@@ -522,15 +534,21 @@ class _CoreBase:
             bins, counts = np.unique(ary, return_counts=True)
             bin_probs = counts / len(ary)
             dx = 1
+            half_width = 0
         else:
-            counts, edges = self._histogram(ary, bins=bins)
+            counts, edges = self._histogram(ary, bins=bins, density=False)
+            widths = np.diff(edges)
+            dx = widths[0]
+            if dx <= 0 or not np.allclose(widths, dx, atol=0):
+                raise ValueError("Discrete multimodal HDI requires equal-width bins.")
             bins = 0.5 * (edges[1:] + edges[:-1])
             bin_probs = counts / counts.sum()
-            dx = bins[1] - bins[0]
+            half_width = dx / 2
 
         hdi_intervals, interval_probs = self._hdi_from_bin_probabilities(
             bins, bin_probs, prob, False, dx
         )
+        hdi_intervals = hdi_intervals + np.array([-half_width, half_width])
 
         return self._pad_hdi_to_maxmodes(hdi_intervals, interval_probs, max_modes)
 
