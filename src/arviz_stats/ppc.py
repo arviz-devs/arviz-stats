@@ -84,12 +84,11 @@ def _top_points(pit, shapley, suspicious, max_points):
         order = order[:max_points]
     indices = indices[order]
     positions = np.unravel_index(indices, pit.shape)
+    labels = {dim: pit.get_index(dim).tolist() for dim in pit.dims}
 
     return [
         {
-            "coords": {
-                dim: pit[dim].values[pos[i]].item() for dim, pos in zip(pit.dims, positions)
-            },
+            "coords": {dim: labels[dim][pos[i]] for dim, pos in zip(pit.dims, positions)},
             "pit": float(flat_pit[idx]),
             "shapley": float(flat_shapley[idx]),
         }
