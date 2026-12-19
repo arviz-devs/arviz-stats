@@ -105,3 +105,38 @@ def test_text_loo_pit_calibrated(calibrated_ppc, capsys):
     assert np.isclose(diagnostics["y"]["p_value"], 0.02768, atol=1e-4)
     assert np.isclose(diagnostics["y"]["alpha"], 0.01, atol=1e-2)
     assert diagnostics["y"]["n_obs"] == 100
+
+
+@pytest.mark.parametrize(
+    "labels, expected",
+    [
+        (np.arange(100), "60"),
+        (np.array([f"s{i:02d}" for i in range(100)], dtype=object), "s60"),
+        (
+            np.arange("2020-01-01", "2020-04-10", dtype="datetime64[D]").astype("datetime64[ns]"),
+            "2020-03-01 00:00:00",
+        ),
+    ],
+    ids=["int", "object", "datetime"],
+)
+def test_text_loo_pit_subset(calibrated_ppc, capsys, labels, expected):
+    calibrated_ppc["observed_data"]["y"].values[60:70] += 10
+    ppc = calibrated_ppc.map_over_datasets(
+        lambda ds: ds.assign_coords(obs=labels) if "obs" in ds.dims else ds
+    )
+    diagnostics = text_loo_pit(
+        ppc,
+        var_names="^y",
+        filter_vars="regex",
+        coords={"obs": slice(labels[50], labels[99])},
+        max_points=None,
+        return_diagnostics=True,
+    )
+    output = capsys.readouterr().out
+
+    assert list(diagnostics) == ["y"]
+    assert diagnostics["y"]["n_obs"] == 50
+    top_points = diagnostics["y"]["top_points"]
+    assert top_points
+    assert all(point["coords"]["obs"] in labels[60:70] for point in top_points)
+    assert f"\n  {expected} 100.0%" in output
