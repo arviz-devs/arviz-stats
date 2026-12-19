@@ -14,6 +14,7 @@ pd = importorskip("pandas")
 xr = importorskip("xarray")
 
 from arviz_stats import ci_in_rope, eti, hdi, iqr, mad, mean, median, mode, qds, std, summary, var
+from arviz_stats.base import array_stats
 from arviz_stats.base.stats_utils import round_num
 from arviz_stats.summary import SummaryDataFrame, _build_fmt_map
 
@@ -675,6 +676,10 @@ def test_summary_circ_var_names(rng, kind):
     for col in ("mean", "median"):
         if col in result:
             assert_allclose(result.loc["theta", col], mu, atol=0.01)
+    if "mcse_sd" in result:
+        assert_allclose(
+            result.loc["theta", "mcse_sd"], array_stats.mcse(theta, method="sd", circular=True)
+        )
     if "r_hat" in result:
         assert result.loc["theta", "r_hat"] < 1.01
         assert linear.loc["theta", "r_hat"] > 1.5
