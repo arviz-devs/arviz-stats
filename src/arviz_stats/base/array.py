@@ -246,7 +246,9 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         ary, chain_axis, draw_axis = process_chain_none(ary, chain_axis, draw_axis)
         ary, _ = process_ary_axes(ary, [chain_axis, draw_axis])
         ess_func = getattr(self, f"_ess_{method}")
-        if circular:
+        if circular and method in ("mean", "sd"):
+            ess_func = partial(self._ess_circular_moment, method=method)
+        elif circular:
             ess_func = partial(self._circular, func=ess_func)
         func_kwargs = {"relative": relative}
         if prob is not None:
@@ -329,11 +331,9 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         ary, chain_axis, draw_axis = process_chain_none(ary, chain_axis, draw_axis)
         ary, _ = process_ary_axes(ary, [chain_axis, draw_axis])
         mcse_func = getattr(self, f"_mcse_{method}")
-        func_kwargs = {}
+        func_kwargs = {"circular": circular}
         if prob is not None:
             func_kwargs["prob"] = prob
-        if method != "sd":
-            func_kwargs["circular"] = circular
         mcse_array = make_ufunc(mcse_func, n_output=1, n_input=1, n_dims=2, ravel=False)
         return mcse_array(ary, **func_kwargs)
 

@@ -72,7 +72,9 @@ def ess(
         :func:`~arviz_stats.eti`.
     circular : bool, default False
         Whether the data are angles in radians. If True, the ESS is computed on the deviations
-        from the circular mean, wrapped to :math:`[-\pi, \pi)`.
+        from the circular mean, wrapped to :math:`[-\pi, \pi)`. For "mean" and "sd" it is
+        the ESS of the sines and the cosines of those deviations, which determine the MCSE of
+        the circular mean and of the circular standard deviation.
     chain_axis, draw_axis : int, optional
         Integer indicators of the axis that correspond to the chain and the draw dimension.
         `chain_axis` can be ``None``.

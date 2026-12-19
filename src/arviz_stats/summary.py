@@ -333,6 +333,12 @@ def _circular_summary_dataset(dataset, kind, sample_dims, *args):
         "mean": lambda: center,
         "sd": lambda: circular_sd(dataset, dims=dims),
         "mcse_mean": lambda: dataset.azstats.mcse(sample_dims=sample_dims, circular=True),
+        "mcse_sd": lambda: dataset.azstats.mcse(
+            sample_dims=sample_dims, method="sd", circular=True
+        ),
+        "ess_mean": lambda: dataset.azstats.ess(
+            sample_dims=sample_dims, method="mean", circular=True
+        ),
     }
     for row, compute in replacements.items():
         if row in rows:

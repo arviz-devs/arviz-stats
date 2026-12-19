@@ -83,6 +83,17 @@ class _DiagnosticsBase(_CoreBase):
         """Apply a diagnostic to angles on their deviations from the circular mean."""
         return func(self._circular_center(ary), **kwargs)
 
+    def _ess_circular_moment(self, ary, method, relative=False):
+        """Compute the ess of the circular mean or sd.
+
+        The MCSE of the circular mean depends on the sines of the deviations from the
+        circular mean, and that of the circular sd on their cosines.
+        """
+        ary = np.asarray(ary)
+        dev = ary - self.circular_mean(ary)
+        trig = np.sin(dev) if method == "mean" else np.cos(dev)
+        return self._ess_mean(trig, relative=relative)
+
     def _rhat(self, ary):  # pylint: disable=no-self-use
         """Compute the rhat for a 2d array."""
         ary = np.asarray(ary, dtype=float)
@@ -276,20 +287,25 @@ class _DiagnosticsBase(_CoreBase):
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 1}):
             return np.nan
         if circular:
-            ary = self._circular_center(ary)
+            dev = ary - self.circular_mean(ary)
+            sin_dev = np.sin(dev)
+            r_bar = np.cos(dev).mean()
+            return np.std(sin_dev, ddof=1) / np.sqrt(self._ess_mean(sin_dev)) / r_bar
         ess = self._ess_mean(ary)
-        if circular:
-            sd = stats.circstd(ary, high=np.pi, low=-np.pi, normalize=True)
-        else:
-            sd = np.std(ary, ddof=1)
+        sd = np.std(ary, ddof=1)
         mcse_mean_value = sd / np.sqrt(ess)
         return mcse_mean_value
 
-    def _mcse_sd(self, ary):
+    def _mcse_sd(self, ary, circular=False):
         """Compute the Markov Chain sd error."""
         ary = np.asarray(ary)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 1}):
             return np.nan
+        if circular:
+            cos_dev = np.cos(ary - self.circular_mean(ary))
+            r_bar = cos_dev.mean()
+            mcse_r_bar = np.std(cos_dev, ddof=1) / np.sqrt(self._ess_mean(cos_dev))
+            return mcse_r_bar / (r_bar * np.sqrt(-2 * np.log(r_bar)))
         sims_c = ary - ary.mean()
         ess = self._ess_mean((sims_c) ** 2)
         evar = (sims_c**2).mean()

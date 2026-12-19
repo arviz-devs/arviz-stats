@@ -6,6 +6,7 @@ import os
 
 import numpy as np
 import pytest
+from scipy import special
 
 from ..helpers import importorskip
 
@@ -439,6 +440,36 @@ def test_mcse_array_circular_2pi_shifts(rng):
         mcse_hat0 = array_stats.mcse(ary, method=method, circular=True)
         mcse_hat1 = array_stats.mcse(shifted, method=method, circular=True)
         np.testing.assert_allclose(mcse_hat0, mcse_hat1, rtol=1e-6)
+
+
+@pytest.mark.parametrize("mcse_method", ("mean", "sd"))
+def test_mcse_array_circular_dispersed(rng, mcse_method):
+    # asymptotic variances for iid von Mises draws (Mardia & Jupp, 2000):
+    # Var(mean direction) = (1 - rho_2) / (2 n rho^2), Var(R_bar) = (1 - 2 rho^2 + rho_2) / (2 n);
+    # the delta method on sqrt(-2 log R_bar) gives the error of the circular sd
+    kappa = 0.5
+    ary = rng.vonmises(mu=np.pi, kappa=kappa, size=(4, 1000))
+    rho = special.i1(kappa) / special.i0(kappa)
+    rho_2 = special.iv(2, kappa) / special.i0(kappa)
+    if mcse_method == "mean":
+        expected = np.sqrt((1 - rho_2) / (2 * ary.size)) / rho
+    else:
+        sd_r_bar = np.sqrt((1 - 2 * rho**2 + rho_2) / (2 * ary.size))
+        expected = sd_r_bar / (rho * np.sqrt(-2 * np.log(rho)))
+    mcse_hat = array_stats.mcse(ary, method=mcse_method, circular=True)
+    np.testing.assert_allclose(mcse_hat, expected, rtol=0.15)
+
+
+@pytest.mark.parametrize("ess_method", ("mean", "sd"))
+def test_ess_array_circular_moments(rng, ess_method):
+    # the ess of the circular mean and sd is that of the sines and cosines of the deviations
+    # from the circular mean, not that of the wrapped deviations
+    ary = rng.vonmises(mu=np.pi, kappa=0.7, size=(4, 1000))
+    dev = ary - np.angle(np.exp(1j * ary).mean())
+    trig = np.sin(dev) if ess_method == "mean" else np.cos(dev)
+    expected = array_stats.ess(trig, method="mean")
+    ess_hat = array_stats.ess(ary, method=ess_method, circular=True)
+    np.testing.assert_allclose(ess_hat, expected)
 
 
 def test_rhat_circular_2pi_shifts(rng):
