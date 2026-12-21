@@ -1,3 +1,169 @@
+<a id="v1.4.0"></a>
+# [v1.4.0](https://github.com/arviz-devs/arviz-stats/releases/tag/v1.4.0) - 2026-12-21
+
+## What's Changed
+
+### New Features
+
+* Add textual version of plot_ppc_pit and plot_loo_pit by [@aloctavodia](https://github.com/aloctavodia) in [#484](https://github.com/arviz-devs/arviz-stats/pull/484)
+* Add `lfo_score` for CRPS and SCRPS with LFO-CV by [@jordandeklerk](https://github.com/jordandeklerk) in [#520](https://github.com/arviz-devs/arviz-stats/pull/520)
+* Reuse the stored approximation in `update_subsample` by [@jordandeklerk](https://github.com/jordandeklerk) in [#566](https://github.com/arviz-devs/arviz-stats/pull/566)
+* Add pointwise log-likelihoods for non-factorized models by [@jordandeklerk](https://github.com/jordandeklerk) in [#577](https://github.com/arviz-devs/arviz-stats/pull/577)
+* Improve uniformity test for rank plot by [@aloctavodia](https://github.com/aloctavodia) in [#585](https://github.com/arviz-devs/arviz-stats/pull/585)
+* Warn in `compare` when models have different observed data by [@jordandeklerk](https://github.com/jordandeklerk) in [#587](https://github.com/arviz-devs/arviz-stats/pull/587)
+* Accept DataArray weights in `loo_pit` by [@jordandeklerk](https://github.com/jordandeklerk) in [#603](https://github.com/arviz-devs/arviz-stats/pull/603)
+* Derive scientific-notation precision from MCSE in summary by [@dhrubchatterjee16-lang](https://github.com/dhrubchatterjee16-lang) in [#604](https://github.com/arviz-devs/arviz-stats/pull/604)
+* Allow pre-computed stats dictionary in diagnose by [@sheikhayaan](https://github.com/sheikhayaan) in [#550](https://github.com/arviz-devs/arviz-stats/pull/550)
+
+
+### Maintenance and bug fixes
+
+* Follows posterior Pareto tail behaviour and warnings by [@aloctavodia](https://github.com/aloctavodia) in [#463](https://github.com/arviz-devs/arviz-stats/pull/463)
+* Fix mode with skipna and few non-NaN values by [@anishmehta24](https://github.com/anishmehta24) in [#468](https://github.com/arviz-devs/arviz-stats/pull/468)
+* Fix half-sample window in mode by [@anishmehta24](https://github.com/anishmehta24) in [#467](https://github.com/arviz-devs/arviz-stats/pull/467)
+* Fix draw_axis=0 when chain_axis is None by [@MohammadHijjawi97](https://github.com/MohammadHijjawi97) in [#469](https://github.com/arviz-devs/arviz-stats/pull/469)
+* Fix qds hanging when all quantiles are equal by [@MohammadHijjawi97](https://github.com/MohammadHijjawi97) in [#470](https://github.com/arviz-devs/arviz-stats/pull/470)
+* Remove methods related to envelope by [@aloctavodia](https://github.com/aloctavodia) in [#471](https://github.com/arviz-devs/arviz-stats/pull/471)
+* Use np.unique for superchain counts in rhat_nested by [@sheikhayaan](https://github.com/sheikhayaan) in [#474](https://github.com/arviz-devs/arviz-stats/pull/474)
+* Fix R2 summaries with point_estimate="mode" by [@MohammadHijjawi97](https://github.com/MohammadHijjawi97) in [#476](https://github.com/arviz-devs/arviz-stats/pull/476)
+* Fix histogram on constant data by [@anishmehta24](https://github.com/anishmehta24) in [#475](https://github.com/arviz-devs/arviz-stats/pull/475)
+* Change randomization strategy for pit values by [@aloctavodia](https://github.com/aloctavodia) in [#477](https://github.com/arviz-devs/arviz-stats/pull/477)
+* Implement warnings for high pareto-k in power scaling by [@n-kall](https://github.com/n-kall) in [#452](https://github.com/arviz-devs/arviz-stats/pull/452)
+* Improve diagnose message when divergences are detected by [@aloctavodia](https://github.com/aloctavodia) in [#479](https://github.com/arviz-devs/arviz-stats/pull/479)
+* Accept bandwidth method names in any case in get_bw by [@anishmehta24](https://github.com/anishmehta24) in [#481](https://github.com/arviz-devs/arviz-stats/pull/481)
+* Fix survival probabilities in generate_survival_curves by [@anishmehta24](https://github.com/anishmehta24) in [#480](https://github.com/arviz-devs/arviz-stats/pull/480)
+* Relax minimum draws for `rhat_nested` by [@tjburch](https://github.com/tjburch) in [#442](https://github.com/arviz-devs/arviz-stats/pull/442)
+* Fix PIT helpers with a single sample dimension by [@MohammadHijjawi97](https://github.com/MohammadHijjawi97) in [#486](https://github.com/arviz-devs/arviz-stats/pull/486)
+* Add axis argument and DataArray interface to r2 functions by [@sheikhayaan](https://github.com/sheikhayaan) in [#485](https://github.com/arviz-devs/arviz-stats/pull/485)
+* Keep input shape in thin when chain_axis is None by [@anishmehta24](https://github.com/anishmehta24) in [#482](https://github.com/arviz-devs/arviz-stats/pull/482)
+* Support multidimensional observations in metrics and loo_metrics by [@anishmehta24](https://github.com/anishmehta24) in [#483](https://github.com/arviz-devs/arviz-stats/pull/483)
+* Return NaN from hdi when the input has NaN and skipna is False by [@kojikojikojikoji](https://github.com/kojikojikojikoji) in [#489](https://github.com/arviz-devs/arviz-stats/pull/489)
+* Improve floating-point accuracy in moment matching and subsampling by [@yogadityag](https://github.com/yogadityag) in [#488](https://github.com/arviz-devs/arviz-stats/pull/488)
+* Fix circular KDE with odd grid lengths by [@mottopanikeiku](https://github.com/mottopanikeiku) in [#504](https://github.com/arviz-devs/arviz-stats/pull/504)
+* Raise ValueError for factor "auto" and groups other than "posterior" and "unconstrained_posterior" in thin by [@MohammadHijjawi97](https://github.com/MohammadHijjawi97) in [#491](https://github.com/arviz-devs/arviz-stats/pull/491)
+* Reduce MAD over sample_dims in summary median kinds by [@cristianchiriac](https://github.com/cristianchiriac) in [#496](https://github.com/arviz-devs/arviz-stats/pull/496)
+* Fix bfmi with non-default chain_axis and draw_axis by [@anishmehta24](https://github.com/anishmehta24) in [#494](https://github.com/arviz-devs/arviz-stats/pull/494)
+* Orient the kde2d kernel like the density grid by [@MohammadHijjawi97](https://github.com/MohammadHijjawi97) in [#513](https://github.com/arviz-devs/arviz-stats/pull/513)
+* Fix compute_ranks on constant integer data and over several axes by [@anishmehta24](https://github.com/anishmehta24) in [#495](https://github.com/arviz-devs/arviz-stats/pull/495)
+* Use pointwise_diff in base _diff_srs_estimator by [@yogadityag](https://github.com/yogadityag) in [#511](https://github.com/arviz-devs/arviz-stats/pull/511)
+* Fix autocov and autocorr with axis=0 by [@anishmehta24](https://github.com/anishmehta24) in [#493](https://github.com/arviz-devs/arviz-stats/pull/493)
+* Add loo_influence to the array layer by [@raashish1601](https://github.com/raashish1601) in [#478](https://github.com/arviz-devs/arviz-stats/pull/478)
+* Use `to_dataarray` instead of deprecated `to_array` by [@jordandeklerk](https://github.com/jordandeklerk) in [#519](https://github.com/arviz-devs/arviz-stats/pull/519)
+* Drop the **kwargs entry from histogram's docstring by [@VenishPaneliya](https://github.com/VenishPaneliya) in [#506](https://github.com/arviz-devs/arviz-stats/pull/506)
+* Support boolean variables in summary and quantile-based statistics by [@MohammadHijjawi97](https://github.com/MohammadHijjawi97) in [#522](https://github.com/arviz-devs/arviz-stats/pull/522)
+* Display current values in a SummaryDataFrame after they change by [@cristianchiriac](https://github.com/cristianchiriac) in [#499](https://github.com/arviz-devs/arviz-stats/pull/499)
+* Improve summary tests by [@aloctavodia](https://github.com/aloctavodia) in [#523](https://github.com/arviz-devs/arviz-stats/pull/523)
+* Keep the two largest integers in separate histogram bins by [@G26karthik](https://github.com/G26karthik) in [#505](https://github.com/arviz-devs/arviz-stats/pull/505)
+* Fit the right tail of the mixture weights for loo(mixture=True) pareto_k by [@Viranshul-P](https://github.com/Viranshul-P) in [#515](https://github.com/arviz-devs/arviz-stats/pull/515)
+* Fit pareto_khat on the weights when log_weights=True by [@Viranshul-P](https://github.com/Viranshul-P) in [#516](https://github.com/arviz-devs/arviz-stats/pull/516)
+* Replace deprecated DataTree.ds with .dataset by [@jordandeklerk](https://github.com/jordandeklerk) in [#526](https://github.com/arviz-devs/arviz-stats/pull/526)
+* Stabilize stacking weights against overflow in exp of pointwise ELPD by [@syahra712](https://github.com/syahra712) in [#501](https://github.com/arviz-devs/arviz-stats/pull/501)
+* Use unbiased variance for kfold and lfo ELPD standard error by [@SahilKumar75](https://github.com/SahilKumar75) in [#530](https://github.com/arviz-devs/arviz-stats/pull/530)
+* Fix ddof calculations by [@jordandeklerk](https://github.com/jordandeklerk) in [#531](https://github.com/arviz-devs/arviz-stats/pull/531)
+* Flatten pointwise ELPD before differencing by [@jordandeklerk](https://github.com/jordandeklerk) in [#532](https://github.com/arviz-devs/arviz-stats/pull/532)
+* Require pseudo-BMA when comparing subsampled LOO results by [@jordandeklerk](https://github.com/jordandeklerk) in [#533](https://github.com/arviz-devs/arviz-stats/pull/533)
+* Select `update_subsample` observations by position by [@jordandeklerk](https://github.com/jordandeklerk) in [#543](https://github.com/arviz-devs/arviz-stats/pull/543)
+* Rerun PSIS on new observations in `update_subsample` by [@jordandeklerk](https://github.com/jordandeklerk) in [#544](https://github.com/arviz-devs/arviz-stats/pull/544)
+* Fit the left Pareto tail correctly for unsigned integer draws by [@syahra712](https://github.com/syahra712) in [#538](https://github.com/arviz-devs/arviz-stats/pull/538)
+* Fix loo(mixture=True) when sample dims are not the leading dims by [@JoeyTan21](https://github.com/JoeyTan21) in [#545](https://github.com/arviz-devs/arviz-stats/pull/545)
+* Bin boolean and unsigned integer data as integers in histogram by [@G26karthik](https://github.com/G26karthik) in [#528](https://github.com/arviz-devs/arviz-stats/pull/528)
+* Fix smoothing for kl divergence by [@aloctavodia](https://github.com/aloctavodia) in [#561](https://github.com/arviz-devs/arviz-stats/pull/561)
+* Drop `tox-gh-actions` from the test CI by [@jordandeklerk](https://github.com/jordandeklerk) in [#562](https://github.com/arviz-devs/arviz-stats/pull/562)
+* Clip LOO-PIT values at 1 by [@jordandeklerk](https://github.com/jordandeklerk) in [#567](https://github.com/arviz-devs/arviz-stats/pull/567)
+* Scale moment matching variances regardless of units by [@jordandeklerk](https://github.com/jordandeklerk) in [#568](https://github.com/arviz-devs/arviz-stats/pull/568)
+* Keep `log_jacobian` in `loo_moment_match` and `reloo` by [@jordandeklerk](https://github.com/jordandeklerk) in [#569](https://github.com/arviz-devs/arviz-stats/pull/569)
+* Fix psense with a single sample dimension by [@JoeyTan21](https://github.com/JoeyTan21) in [#565](https://github.com/arviz-devs/arviz-stats/pull/565)
+* Accept NumPy scalar bandwidths in KDE by [@syahra712](https://github.com/syahra712) in [#558](https://github.com/arviz-devs/arviz-stats/pull/558)
+* Fix spurious Pareto k warnings with `thin` in `loo_subsample` by [@jordandeklerk](https://github.com/jordandeklerk) in [#573](https://github.com/arviz-devs/arviz-stats/pull/573)
+* Use the naive difference in `compare` when subsamples only partly overlap by [@jordandeklerk](https://github.com/jordandeklerk) in [#574](https://github.com/arviz-devs/arviz-stats/pull/574)
+* Fix `loo_moment_match` with JAX-backed `upars` by [@jordandeklerk](https://github.com/jordandeklerk) in [#581](https://github.com/arviz-devs/arviz-stats/pull/581)
+* Fix loo with log_weights when chain_axis is None by [@JoeyTan21](https://github.com/JoeyTan21) in [#576](https://github.com/arviz-devs/arviz-stats/pull/576)
+* Allow integer factor without explicit sample_dims in accessors  by [@sheikhayaan](https://github.com/sheikhayaan) in [#572](https://github.com/arviz-devs/arviz-stats/pull/572)
+* Fix unit dependence in _ess constant-array check by [@kanishka2708](https://github.com/kanishka2708) in [#583](https://github.com/arviz-devs/arviz-stats/pull/583)
+* Select `reloo` observations by position by [@jordandeklerk](https://github.com/jordandeklerk) in [#586](https://github.com/arviz-devs/arviz-stats/pull/586)
+* Keep sample_dims order for GroupBy input by [@kojikojikojikoji](https://github.com/kojikojikojikoji) in [#518](https://github.com/arviz-devs/arviz-stats/pull/518)
+* Use mid-p values in the prit_c uniformity test by [@WeiLiuu](https://github.com/WeiLiuu) in [#588](https://github.com/arviz-devs/arviz-stats/pull/588)
+* Count unique values per draw over all observation dims in point_interval_unique by [@syahra712](https://github.com/syahra712) in [#551](https://github.com/arviz-devs/arviz-stats/pull/551)
+* Refactor Geyer by [@aloctavodia](https://github.com/aloctavodia) in [#589](https://github.com/arviz-devs/arviz-stats/pull/589)
+* Use the PSIS tail length for the `loo_expectations` k-hat by [@jordandeklerk](https://github.com/jordandeklerk) in [#590](https://github.com/arviz-devs/arviz-stats/pull/590)
+* Fix dtype-dependent tie breaking in compute_ranks by [@dhrubchatterjee16-lang](https://github.com/dhrubchatterjee16-lang) in [#602](https://github.com/arviz-devs/arviz-stats/pull/602)
+* Fix cancellation in _ps_tail and underflow in pgeneralized_pareto by [@yogadityag](https://github.com/yogadityag) in [#601](https://github.com/arviz-devs/arviz-stats/pull/601)
+* speed up mtc_c by [@aloctavodia](https://github.com/aloctavodia) in [#592](https://github.com/arviz-devs/arviz-stats/pull/592)
+* Use raw log_likelihood ratios for loo_expectations k-hat by [@vyassoham](https://github.com/vyassoham) in [#616](https://github.com/arviz-devs/arviz-stats/pull/616)
+* Add circular support to rhat, ess, mcse and summary by [@jgraving](https://github.com/jgraving) in [#610](https://github.com/arviz-devs/arviz-stats/pull/610)
+* Add loo_resample from arviz-plots by [@dhrubchatterjee16-lang](https://github.com/dhrubchatterjee16-lang) in [#608](https://github.com/arviz-devs/arviz-stats/pull/608)
+* Allow log_lik_fun in SamplingWrapper.check_implemented_methods by [@vyassoham](https://github.com/vyassoham) in [#622](https://github.com/arviz-devs/arviz-stats/pull/622)
+* Add `model` to `lfo_cv` for PyMC and Bambi models by [@jordandeklerk](https://github.com/jordandeklerk) in [#613](https://github.com/arviz-devs/arviz-stats/pull/613)
+* Fix pylint CI error by [@jordandeklerk](https://github.com/jordandeklerk) in [#626](https://github.com/arviz-devs/arviz-stats/pull/626)
+* Fix p_loo calculation in loo mixture by [@jordandeklerk](https://github.com/jordandeklerk) in [#623](https://github.com/arviz-devs/arviz-stats/pull/623)
+* Handle scalar probs in loo_influence by [@vyassoham](https://github.com/vyassoham) in [#624](https://github.com/arviz-devs/arviz-stats/pull/624)
+* Normalize log weights returned by loo(mixture=True) by [@jordandeklerk](https://github.com/jordandeklerk) in [#628](https://github.com/arviz-devs/arviz-stats/pull/628)
+* Fix NaN subsampling dse for plain LOO models in compare by [@jordandeklerk](https://github.com/jordandeklerk) in [#630](https://github.com/arviz-devs/arviz-stats/pull/630)
+* Fix numba backend quantile fallback and kde options by [@ahmedxali84](https://github.com/ahmedxali84) in [#629](https://github.com/arviz-devs/arviz-stats/pull/629)
+* Fix bfmi with a single sample dimension by [@anishmehta24](https://github.com/anishmehta24) in [#591](https://github.com/arviz-devs/arviz-stats/pull/591)
+* Compute the tail ESS at the ends of the `ci_prob` interval by [@kojikojikojikoji](https://github.com/kojikojikojikoji) in [#498](https://github.com/arviz-devs/arviz-stats/pull/498)
+* Use per class counts for balanced accuracy standard error by [@SahilKumar75](https://github.com/SahilKumar75) in [#542](https://github.com/arviz-devs/arviz-stats/pull/542)
+* Use sample_dims when extracting in weight_predictions by [@anishmehta24](https://github.com/anishmehta24) in [#548](https://github.com/arviz-devs/arviz-stats/pull/548)
+* Handle stacked sample dim in ppc-pit and rootogram by [@aloctavodia](https://github.com/aloctavodia) in [#650](https://github.com/arviz-devs/arviz-stats/pull/650)
+* Fix histogram reduction over all axes with axis=None by [@00FY](https://github.com/00FY) in [#549](https://github.com/arviz-devs/arviz-stats/pull/549)
+* Accept NumPy scalars as bayes_factor reference values by [@syahra712](https://github.com/syahra712) in [#557](https://github.com/arviz-devs/arviz-stats/pull/557)
+* Fix return type in `bayes_factor` docstring by [@sujalzombie01](https://github.com/sujalzombie01) in [#571](https://github.com/arviz-devs/arviz-stats/pull/571)
+* Fix dct1d reordering for odd lengths ([#633](https://github.com/arviz-devs/arviz-stats/issues/633)) by [@msranjana](https://github.com/msranjana) in [#643](https://github.com/arviz-devs/arviz-stats/pull/643)
+* Do not round coordinate columns in summary with fmt=long by [@junho0831](https://github.com/junho0831) in [#639](https://github.com/arviz-devs/arviz-stats/pull/639)
+* Extend multimodal HDI intervals to the cell edges by [@thribhuvan003](https://github.com/thribhuvan003) in [#618](https://github.com/arviz-devs/arviz-stats/pull/618)
+* Use whole-number bins for batched integer histograms by [@huzaifaakhtar7](https://github.com/huzaifaakhtar7) in [#646](https://github.com/arviz-devs/arviz-stats/pull/646)
+* Truncation of Shapley values for POT and PRIT uniformity tests by [@florence-bockting](https://github.com/florence-bockting) in [#658](https://github.com/arviz-devs/arviz-stats/pull/658)
+* Add `loo_resample` to array and DataArray layers by [@jordandeklerk](https://github.com/jordandeklerk) in [#644](https://github.com/arviz-devs/arviz-stats/pull/644)
+* Fix subsetting and flagged observations in text pit checks by [@aloctavodia](https://github.com/aloctavodia) in [#659](https://github.com/arviz-devs/arviz-stats/pull/659)
+
+### Documentation
+
+* Add links to EABM chapters for warnings and diagnostic messages by [@saheli56](https://github.com/saheli56) in [#521](https://github.com/arviz-devs/arviz-stats/pull/521)
+* Document how KDE options reach the array implementation by [@henrivalle](https://github.com/henrivalle) in [#584](https://github.com/arviz-devs/arviz-stats/pull/584)
+* Add `AGENTS.md` with bug guidance by [@jordandeklerk](https://github.com/jordandeklerk) in [#605](https://github.com/arviz-devs/arviz-stats/pull/605)
+* Update README to clarify that ArviZ is not participating in GSoC 2027 by [@aloctavodia](https://github.com/aloctavodia) in [#649](https://github.com/arviz-devs/arviz-stats/pull/649)
+* Document bin edge shapes for per-chain and pooled histograms by [@00FY](https://github.com/00FY) in [#651](https://github.com/arviz-devs/arviz-stats/pull/651)
+* Add link to main ArviZ documentation by [@anonymousd3vil-ops](https://github.com/anonymousd3vil-ops) in [#638](https://github.com/arviz-devs/arviz-stats/pull/638)
+* Document bins argument for HDI and raise error if unequal bins are used by [@aloctavodia](https://github.com/aloctavodia) in [#653](https://github.com/arviz-devs/arviz-stats/pull/653)
+* Add templates by [@aloctavodia](https://github.com/aloctavodia) in [#662](https://github.com/arviz-devs/arviz-stats/pull/662)
+* Update contributing guide by [@aloctavodia](https://github.com/aloctavodia) in [#665](https://github.com/arviz-devs/arviz-stats/pull/665)
+
+
+
+## New Contributors
+* [@MohammadHijjawi97](https://github.com/MohammadHijjawi97) made their first contribution in [#469](https://github.com/arviz-devs/arviz-stats/pull/469)
+* [@n-kall](https://github.com/n-kall) made their first contribution in [#452](https://github.com/arviz-devs/arviz-stats/pull/452)
+* [@kojikojikojikoji](https://github.com/kojikojikojikoji) made their first contribution in [#489](https://github.com/arviz-devs/arviz-stats/pull/489)
+* [@mottopanikeiku](https://github.com/mottopanikeiku) made their first contribution in [#504](https://github.com/arviz-devs/arviz-stats/pull/504)
+* [@cristianchiriac](https://github.com/cristianchiriac) made their first contribution in [#496](https://github.com/arviz-devs/arviz-stats/pull/496)
+* [@raashish1601](https://github.com/raashish1601) made their first contribution in [#478](https://github.com/arviz-devs/arviz-stats/pull/478)
+* [@saheli56](https://github.com/saheli56) made their first contribution in [#521](https://github.com/arviz-devs/arviz-stats/pull/521)
+* [@G26karthik](https://github.com/G26karthik) made their first contribution in [#505](https://github.com/arviz-devs/arviz-stats/pull/505)
+* [@Viranshul-P](https://github.com/Viranshul-P) made their first contribution in [#515](https://github.com/arviz-devs/arviz-stats/pull/515)
+* [@syahra712](https://github.com/syahra712) made their first contribution in [#501](https://github.com/arviz-devs/arviz-stats/pull/501)
+* [@SahilKumar75](https://github.com/SahilKumar75) made their first contribution in [#530](https://github.com/arviz-devs/arviz-stats/pull/530)
+* [@JoeyTan21](https://github.com/JoeyTan21) made their first contribution in [#545](https://github.com/arviz-devs/arviz-stats/pull/545)
+* [@kanishka2708](https://github.com/kanishka2708) made their first contribution in [#583](https://github.com/arviz-devs/arviz-stats/pull/583)
+* [@henrivalle](https://github.com/henrivalle) made their first contribution in [#584](https://github.com/arviz-devs/arviz-stats/pull/584)
+* [@WeiLiuu](https://github.com/WeiLiuu) made their first contribution in [#588](https://github.com/arviz-devs/arviz-stats/pull/588)
+* [@dhrubchatterjee16-lang](https://github.com/dhrubchatterjee16-lang) made their first contribution in [#602](https://github.com/arviz-devs/arviz-stats/pull/602)
+* [@vyassoham](https://github.com/vyassoham) made their first contribution in [#616](https://github.com/arviz-devs/arviz-stats/pull/616)
+* [@jgraving](https://github.com/jgraving) made their first contribution in [#610](https://github.com/arviz-devs/arviz-stats/pull/610)
+* [@ahmedxali84](https://github.com/ahmedxali84) made their first contribution in [#629](https://github.com/arviz-devs/arviz-stats/pull/629)
+* [@00FY](https://github.com/00FY) made their first contribution in [#549](https://github.com/arviz-devs/arviz-stats/pull/549)
+* [@sujalzombie01](https://github.com/sujalzombie01) made their first contribution in [#571](https://github.com/arviz-devs/arviz-stats/pull/571)
+* [@anonymousd3vil-ops](https://github.com/anonymousd3vil-ops) made their first contribution in [#638](https://github.com/arviz-devs/arviz-stats/pull/638)
+* [@msranjana](https://github.com/msranjana) made their first contribution in [#643](https://github.com/arviz-devs/arviz-stats/pull/643)
+* [@junho0831](https://github.com/junho0831) made their first contribution in [#639](https://github.com/arviz-devs/arviz-stats/pull/639)
+* [@thribhuvan003](https://github.com/thribhuvan003) made their first contribution in [#618](https://github.com/arviz-devs/arviz-stats/pull/618)
+* [@huzaifaakhtar7](https://github.com/huzaifaakhtar7) made their first contribution in [#646](https://github.com/arviz-devs/arviz-stats/pull/646)
+* [@florence-bockting](https://github.com/florence-bockting) made their first contribution in [#658](https://github.com/arviz-devs/arviz-stats/pull/658)
+
+**Full Changelog**: https://github.com/arviz-devs/arviz-stats/compare/v1.3.3...v1.4.0
+
+[Changes][v1.4.0]
+
+
 <a id="v1.3.3"></a>
 # [v1.3.3](https://github.com/arviz-devs/arviz-stats/releases/tag/v1.3.3) - 2026-09-25
 
@@ -480,6 +646,7 @@
 [Changes][v.0.4.0]
 
 
+[v1.4.0]: https://github.com/arviz-devs/arviz-stats/compare/v1.3.3...v1.4.0
 [v1.3.3]: https://github.com/arviz-devs/arviz-stats/compare/v1.3.2...v1.3.3
 [v1.3.2]: https://github.com/arviz-devs/arviz-stats/compare/v1.3.1...v1.3.2
 [v1.3.1]: https://github.com/arviz-devs/arviz-stats/compare/v1.3.0...v1.3.1
