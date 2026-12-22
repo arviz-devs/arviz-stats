@@ -166,6 +166,8 @@ def test_invalid_density_or_singular_fit():
         array_stats.bridge_sampler(x, stats.norm.logpdf)
     with pytest.raises(ValueError, match="finite"):
         array_stats.bridge_sampler(x, lambda v: np.full(len(v), np.nan))
+    with pytest.raises(ValueError, match="all posterior draws"):
+        array_stats.bridge_sampler(x, lambda v: np.where(v[:, 0] > 0, 0.0, -np.inf))
     with pytest.raises(ValueError, match="free parameters"):
         array_stats.bridge_sampler(np.dstack((x, x[:, :, 0] * 2)), stats.norm.logpdf)
 
