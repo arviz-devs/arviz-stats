@@ -3,7 +3,8 @@
 import warnings
 
 import numpy as np
-from arviz_base import dict_to_dataset, extract
+from arviz_base import convert_to_dataset, dict_to_dataset, extract
+from arviz_base.validate import validate_sample_dims
 
 
 def kaplan_meier(
@@ -112,7 +113,18 @@ def generate_survival_curves(
     else:
         var_names = list(var_names)
     # Extract predictive data
-    pp = extract(dt, group=group, var_names=var_names, num_samples=num_samples, keep_dataset=True)
+    sample_dims = validate_sample_dims(None, data=convert_to_dataset(dt, group=group))
+    pp = extract(
+        dt,
+        group=group,
+        var_names=var_names,
+        sample_dims=sample_dims,
+        num_samples=num_samples,
+        keep_dataset=True,
+    )
+    if len(sample_dims) == 1:
+        # extract does not stack a single sample dimension, so it keeps its own name
+        pp = pp.rename({sample_dims[0]: "sample"})
     obs_data = dt["observed_data"].dataset
 
     dictio = {}
@@ -162,8 +174,6 @@ def generate_survival_curves(
 
         dictio[var_name] = np.stack([times_array, probs_array], axis=0)
 
-    return (
-        dict_to_dataset(dictio)
-        .rename({"draw": "sample", "chain": "plot_axis"})
-        .assign_coords({"plot_axis": ["x", "y"]})
+    return dict_to_dataset(dictio, sample_dims=["plot_axis", "sample"]).assign_coords(
+        {"plot_axis": ["x", "y"]}
     )
