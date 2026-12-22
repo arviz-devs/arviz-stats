@@ -10,7 +10,7 @@ from arviz_stats.base.evidence import solve_bridge
 
 def test_bridge_fixed_point():
     logml, _, numerator, denominator = solve_bridge(
-        np.log([5, 20]), np.log([5, 2]), n_eff=1, maxiter=100
+        np.log([5, 20]), np.log([5, 2]), n_eff=1, max_iters=100
     )
 
     np.testing.assert_allclose(np.exp(logml), 5)
@@ -140,7 +140,7 @@ def test_nonconvergence_is_reported():
 
     with pytest.warns(UserWarning, match="converge"):
         logml, mcse, iterations, _ = array_stats.bridge_sampler(
-            x, lambda v: stats.t.logpdf(v[:, 0], 6), random_state=7, maxiter=1
+            x, lambda v: stats.t.logpdf(v[:, 0], 6), random_state=7, max_iters=1
         )
 
     np.testing.assert_array_equal(logml, np.nan)

@@ -1492,8 +1492,8 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         method="normal",
         repetitions=1,
         batch_size=None,
-        maxiter=1000,
-        random_state=None,
+        max_iters=1000,
+        random_state=42,
     ):
         """Estimate the log marginal likelihood from an array of posterior draws.
 
@@ -1523,10 +1523,10 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         batch_size : int, optional
             Maximum number of rows per density evaluation. By default, evaluate all
             draws in a single batch.
-        maxiter : int, default 1000
+        max_iters : int, default 1000
             Maximum number of bridge iterations per run.
-        random_state : int or numpy.random.Generator, optional
-            Seed or random number generator for proposal draws.
+        random_state : int or numpy.random.Generator, default 42
+            Seed or random number generator for proposal draws. Use ``None`` for no seed.
 
         Returns
         -------
@@ -1559,7 +1559,7 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
 
         for name, value in (
             ("repetitions", repetitions),
-            ("maxiter", maxiter),
+            ("max_iters", max_iters),
             ("batch_size", 1 if batch_size is None else batch_size),
         ):
             if not isinstance(value, (int, np.integer)) or value < 1:
@@ -1598,7 +1598,7 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
             proposal_draws, logq = gaussian.sample(rng, len(points))
             proposal = log_ratios(proposal_draws, logq, log_prob_fn, batch_size, center)
             estimates[i], iterations[i], num, den = solve_bridge(
-                posterior, proposal, n_eff, maxiter
+                posterior, proposal, n_eff, max_iters
             )
             if den is None:
                 continue

@@ -119,7 +119,7 @@ def log_ratios(points, logq, log_prob_fn, batch_size, center=None):
     return ratios
 
 
-def solve_bridge(posterior, proposal, n_eff, maxiter):
+def solve_bridge(posterior, proposal, n_eff, max_iters):
     """Solve the Meng–Wong bridge equation on the log scale.
 
     Parameters
@@ -130,7 +130,7 @@ def solve_bridge(posterior, proposal, n_eff, maxiter):
         Log target-to-proposal density ratios at the proposal draws.
     n_eff : float
         Effective posterior sample size used to weight the two samples.
-    maxiter : int
+    max_iters : int
         Maximum number of fixed-point iterations.
 
     Returns
@@ -154,7 +154,7 @@ def solve_bridge(posterior, proposal, n_eff, maxiter):
     logml = 0.0
 
     # At convergence the log ratio of the mean weights equals log_odds.
-    for iteration in range(1, maxiter + 1):
+    for iteration in range(1, max_iters + 1):
         cutoff = logml - log_odds
         numerator = special.log_expit(proposal - cutoff)
         denominator = special.log_expit(cutoff - posterior)
@@ -171,8 +171,8 @@ def solve_bridge(posterior, proposal, n_eff, maxiter):
             return logml, iteration, numerator, denominator
 
     warnings.warn(
-        f"Bridge sampling did not converge in {maxiter} iterations. Check proposal overlap.",
+        f"Bridge sampling did not converge in {max_iters} iterations. Check proposal overlap.",
         UserWarning,
         stacklevel=3,
     )
-    return np.nan, maxiter, None, None
+    return np.nan, max_iters, None, None
