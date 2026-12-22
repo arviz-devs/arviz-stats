@@ -8,7 +8,16 @@ from arviz_base.validate import validate_sample_dims
 from scipy.optimize import isotonic_regression
 
 
-def isotonic_fit(dt, var_names, group, ci_prob, data_type="binary", residuals=False, x_var=None):
+def isotonic_fit(
+    dt,
+    var_names,
+    group,
+    ci_prob,
+    data_type="binary",
+    residuals=False,
+    x_var=None,
+    sample_dims=None,
+):
     """
     Perform isotonic regression over a DataTree.
 
@@ -32,8 +41,12 @@ def isotonic_fit(dt, var_names, group, ci_prob, data_type="binary", residuals=Fa
         Defaults to False.
     x_var : array-like, optional
         Variable to use for x-axis when computing residuals
+    sample_dims : str or sequence of hashable, optional
+        Dimensions to be considered sample dimensions.
+        Defaults to the ``sample_dims`` attribute of `group` or ``rcParams["data.sample_dims"]``.
     """
-    pp = extract(dt, group=group, keep_dataset=True)
+    pp = extract(dt, group=group, sample_dims=sample_dims, keep_dataset=True)
+    (sample_dim,) = pp.attrs["sample_dims"]
     dictio = {}
 
     if var_names is None:
@@ -47,11 +60,11 @@ def isotonic_fit(dt, var_names, group, ci_prob, data_type="binary", residuals=Fa
         raise ValueError(f"Invalid data_type '{data_type}'. Must be one of {valid_data_types}.")
 
     for v_name in var_names:
-        preds = pp[v_name]
+        preds = pp[v_name].transpose(sample_dim, ...)
         observed = dt.observed_data[v_name]
 
         if data_type == "binary":
-            pred_mean = preds.mean("sample")
+            pred_mean = preds.mean(sample_dim)
             cep, forecasted, ci_lb, ci_ub = _isotonic_fit(
                 pred_mean, observed, ci_prob, residuals, preds, x_var
             )
@@ -73,7 +86,7 @@ def isotonic_fit(dt, var_names, group, ci_prob, data_type="binary", residuals=Fa
                     UserWarning,
                 )
             n_categories = int(np.max([preds.max(), observed.max()])) + 1
-            prob_per_cat = [(preds == k).mean("sample") for k in range(n_categories)]
+            prob_per_cat = [(preds == k).mean(sample_dim) for k in range(n_categories)]
             prob_per_cat = np.stack(prob_per_cat, axis=-1)
             preds_per_cat = [(preds == k).values for k in range(n_categories)]
 
@@ -116,10 +129,8 @@ def isotonic_fit(dt, var_names, group, ci_prob, data_type="binary", residuals=Fa
                     )
                     dictio[f"{v_name} cumul≤{k}"] = np.stack([forecasted, cep, ci_lb, ci_ub])
 
-    return (
-        dict_to_dataset(dictio)
-        .rename({"draw": "x_values", "chain": "plot_axis"})
-        .assign_coords({"plot_axis": ["x", "y", "y_bottom", "y_top"]})
+    return dict_to_dataset(dictio, sample_dims=["plot_axis", "x_values"]).assign_coords(
+        {"plot_axis": ["x", "y", "y_bottom", "y_top"]}
     )
 
 
@@ -138,7 +149,7 @@ def _isotonic_fit(pred, obs, ci_prob, residuals, preds, x_var):
     residuals : bool
         If True, compute residuals (CEP - pred) instead of CEP.
     preds : array-like
-        Full posterior predictive samples. Will be transposed if needed to shape (n_samples, n_obs).
+        Full posterior predictive samples with shape (n_samples, n_obs).
     x_var : array-like
         Variable to use for x-axis.
     """
@@ -158,8 +169,6 @@ def _isotonic_fit(pred, obs, ci_prob, residuals, preds, x_var):
     cep = isotonic_regression(obs_sorted, increasing=True).x
 
     preds_array = np.asarray(preds)
-    if preds_array.shape[0] == len(pred_sorted):
-        preds_array = preds_array.T
     n_draws = preds_array.shape[0]
     result = np.zeros((n_draws, len(pred_sorted)))
 
@@ -211,7 +220,7 @@ def point_interval_unique(ds, ci_prob, point_estimate, sample_dims=None):
     """
     sample_dims = validate_sample_dims(sample_dims, data=ds)
     pp = extract(ds, sample_dims=sample_dims, keep_dataset=True)
-    sample_dim = "sample" if len(sample_dims) > 1 else sample_dims[0]
+    (sample_dim,) = pp.attrs["sample_dims"]
     n_samples = pp.sizes[sample_dim]
 
     piu_data = {}
@@ -238,10 +247,8 @@ def point_interval_unique(ds, ci_prob, point_estimate, sample_dims=None):
 
         piu_data[var] = np.stack([unique_values, summary_stat, ci[0], ci[1]])
 
-    return (
-        dict_to_dataset(piu_data)
-        .rename({"draw": "x_values", "chain": "plot_axis"})
-        .assign_coords({"plot_axis": ["x", "y", "y_bottom", "y_top"]})
+    return dict_to_dataset(piu_data, sample_dims=["plot_axis", "x_values"]).assign_coords(
+        {"plot_axis": ["x", "y", "y_bottom", "y_top"]}
     )
 
 
@@ -267,8 +274,6 @@ def point_unique(ds):
 
         out[var] = np.stack([unique_values, counts])
 
-    return (
-        dict_to_dataset(out)
-        .rename({"draw": "x_values", "chain": "plot_axis"})
-        .assign_coords(plot_axis=["x", "y"])
+    return dict_to_dataset(out, sample_dims=["plot_axis", "x_values"]).assign_coords(
+        plot_axis=["x", "y"]
     )

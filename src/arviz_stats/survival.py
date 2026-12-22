@@ -89,6 +89,7 @@ def generate_survival_curves(
     group="posterior_predictive",
     num_samples=None,
     extrapolation_factor=1.2,
+    sample_dims=None,
 ):
     """Compute Kaplan-Meier curves for predictive samples.
 
@@ -106,13 +107,24 @@ def generate_survival_curves(
     extrapolation_factor : float, default 1.2
         Factor by which to limit the survival curves beyond the maximum observed time.
         Set to None to show the unaffected posterior predictive draws.
+    sample_dims : str or sequence of hashable, optional
+        Dimensions to be considered sample dimensions.
+        Defaults to the ``sample_dims`` attribute of `group` or ``rcParams["data.sample_dims"]``.
     """
     if isinstance(var_names, str):
         var_names = [var_names]
     else:
         var_names = list(var_names)
     # Extract predictive data
-    pp = extract(dt, group=group, var_names=var_names, num_samples=num_samples, keep_dataset=True)
+    pp = extract(
+        dt,
+        group=group,
+        sample_dims=sample_dims,
+        var_names=var_names,
+        num_samples=num_samples,
+        keep_dataset=True,
+    )
+    (sample_dim,) = pp.attrs["sample_dims"]
     obs_data = dt["observed_data"].dataset
 
     dictio = {}
@@ -128,8 +140,8 @@ def generate_survival_curves(
         max_points = 0
         sample_data_list = []
 
-        for i in range(pp.sizes["sample"]):
-            times = pp[var_name].isel(sample=i)
+        for i in range(pp.sizes[sample_dim]):
+            times = pp[var_name].isel({sample_dim: i})
             n_times = times.size
 
             # Filter times based on extrapolation factor
@@ -162,8 +174,6 @@ def generate_survival_curves(
 
         dictio[var_name] = np.stack([times_array, probs_array], axis=0)
 
-    return (
-        dict_to_dataset(dictio)
-        .rename({"draw": "sample", "chain": "plot_axis"})
-        .assign_coords({"plot_axis": ["x", "y"]})
+    return dict_to_dataset(dictio, sample_dims=["plot_axis", "sample"]).assign_coords(
+        {"plot_axis": ["x", "y"]}
     )

@@ -179,6 +179,29 @@ def test_generate_survival_curves_output_shape(survival_datatree_predictive):
     assert times_data.shape[1] <= num_samples
 
 
+def test_generate_survival_curves_single_sample_dim(survival_datatree_predictive):
+    pred = survival_datatree_predictive.posterior_predictive["times"].values
+    obs = {"times": survival_datatree_predictive.observed_data["times"].values}
+    one_chain = azb.from_dict({"posterior_predictive": {"times": pred[:1]}, "observed_data": obs})
+    expected = generate_survival_curves(one_chain, var_names=["times"])
+    single_dim = azb.from_dict(
+        {"posterior_predictive": {"times": pred[0]}, "observed_data": obs}, sample_dims=["draw"]
+    )
+    with azb.rc_context({"data.sample_dims": ["draw"]}):
+        result = generate_survival_curves(single_dim, var_names=["times"])
+    assert result["times"].dims == expected["times"].dims
+    np.testing.assert_array_equal(result["times"].values, expected["times"].values)
+
+
+def test_generate_survival_curves_sample_dims(survival_datatree_predictive):
+    expected = generate_survival_curves(survival_datatree_predictive, var_names=["times"])
+    predictive = survival_datatree_predictive.posterior_predictive.dataset
+    stacked = survival_datatree_predictive.copy()
+    stacked["posterior_predictive"] = predictive.stack(sample=("chain", "draw"))
+    result = generate_survival_curves(stacked, var_names=["times"], sample_dims="sample")
+    np.testing.assert_array_equal(result["times"].values, expected["times"].values)
+
+
 def test_generate_survival_curves_default_num_samples(survival_datatree_predictive):
     result = generate_survival_curves(
         survival_datatree_predictive,

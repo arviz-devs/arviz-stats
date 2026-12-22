@@ -348,6 +348,37 @@ def test_kl_divergence_not_shared_vars(fake_dt):
         kl_divergence(fake_dt.posterior["a"], fake_dt.posterior["b"])
 
 
+@pytest.mark.parametrize("func", [wasserstein, kl_divergence])
+@pytest.mark.parametrize("sample_dim", ["draw", "sample"])
+def test_distance_single_sample_dim(centered_eight, non_centered_eight, func, sample_dim):
+    post1 = centered_eight.posterior.to_dataset()
+    post2 = non_centered_eight.posterior.to_dataset()
+    if sample_dim == "draw":
+        post1, post2 = post1.isel(chain=[0]), post2.isel(chain=[0])
+        single1, single2 = post1.isel(chain=0, drop=True), post2.isel(chain=0, drop=True)
+    else:
+        single1, single2 = (
+            post.stack(sample=("chain", "draw")).reset_index("sample", drop=True)
+            for post in (post1, post2)
+        )
+    kwargs = {"num_samples": 100, "random_seed": 0, "round_to": "None"}
+    expected = func(post1, post2, **kwargs)
+    result = func(single1, single2, sample_dims=sample_dim, **kwargs)
+    assert_almost_equal(result, expected)
+
+
+@pytest.mark.parametrize(
+    ("func", "kwargs"),
+    [(bayesian_r2, {"scale": "sigma"}), (residual_r2, {"obs_name": "y"})],
+)
+def test_r2_sample_dims(datatree_regression, func, kwargs):
+    one_chain = datatree_regression.isel(chain=[0], missing_dims="ignore")
+    expected = func(one_chain, "mu", summary=False, **kwargs)
+    single_dim = datatree_regression.isel(chain=0, drop=True, missing_dims="ignore")
+    result = func(single_dim, "mu", summary=False, sample_dims="draw", **kwargs)
+    assert_array_almost_equal(result, expected)
+
+
 def test_kl_divergence_repeated_draws():
     rng = np.random.default_rng(0)
     draws = np.repeat(rng.normal(size=(4, 250)), 2, axis=1)
