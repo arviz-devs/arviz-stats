@@ -1,73 +1,43 @@
 """Gaussian proposal, density ratios and bridge equation for bridge sampling."""
 
 import warnings
-from dataclasses import dataclass
 
 import numpy as np
-from scipy import special
-from scipy.linalg import solve_triangular
+from scipy import special, stats
 
 
-@dataclass
-class Gaussian:
-    """Gaussian proposal in the unconstrained parameter space.
+def fit_gaussian(draws):
+    """Fit a Gaussian proposal to posterior draws in unconstrained coordinates.
 
-    Attributes
+    Parameters
     ----------
-    mean : ndarray
-        Mean vector of the fitting draws.
-    chol : ndarray
-        Lower triangular Cholesky factor of the proposal covariance.
+    draws : ndarray
+        Fitting draws with one parameter vector per row.
+
+    Returns
+    -------
+    scipy.stats distribution
+        Multivariate normal with the sample mean and covariance.
     """
+    n, p = draws.shape
+    if n <= p:
+        raise ValueError("Fitting the proposal requires more draws than free parameters.")
 
-    mean: np.ndarray
-    chol: np.ndarray
+    cov = np.atleast_2d(np.cov(draws, rowvar=False))
+    try:
+        chol = np.linalg.cholesky(cov)
+        # A redundant column can leave a positive pivot at roundoff precision.
+        if np.any(chol.diagonal() ** 2 <= np.finfo(float).eps * n * cov.diagonal()):
+            raise np.linalg.LinAlgError
+    except np.linalg.LinAlgError as err:
+        raise ValueError(
+            "Singular proposal covariance. Include only free parameters, "
+            "remove deterministic quantities and check parameter supports."
+        ) from err
 
-    @classmethod
-    def fit(cls, draws):
-        """Fit a Gaussian proposal to posterior draws in unconstrained coordinates.
-
-        Parameters
-        ----------
-        draws : ndarray
-            Fitting draws with one parameter vector per row.
-
-        Returns
-        -------
-        Gaussian
-            Proposal with the sample mean and covariance.
-        """
-        n, p = draws.shape
-        if n <= p:
-            raise ValueError("Fitting the proposal requires more draws than free parameters.")
-
-        cov = np.atleast_2d(np.cov(draws, rowvar=False))
-        try:
-            chol = np.linalg.cholesky(cov)
-            # A redundant column can leave a positive pivot at roundoff precision.
-            if np.any(chol.diagonal() ** 2 <= np.finfo(float).eps * n * cov.diagonal()):
-                raise np.linalg.LinAlgError
-        except np.linalg.LinAlgError as err:
-            raise ValueError(
-                "Singular proposal covariance. Include only free parameters, "
-                "remove deterministic quantities and check parameter supports."
-            ) from err
-
-        return cls(draws.mean(axis=0), chol)
-
-    def sample(self, rng, size):
-        """Return proposal draws and their log densities, one per row."""
-        z = rng.standard_normal((size, self.mean.size))
-        return self.mean + z @ self.chol.T, self._logpdf(z)
-
-    def logpdf(self, points):
-        """Evaluate the log proposal density at each row of ``points``."""
-        z = solve_triangular(self.chol, (points - self.mean).T, lower=True, check_finite=False)
-        return self._logpdf(z.T)
-
-    def _logpdf(self, z):
-        normalizer = self.mean.size * np.log(2 * np.pi) + 2 * np.log(self.chol.diagonal()).sum()
-        return -0.5 * (normalizer + np.einsum("ij,ij->i", z, z))
+    cov = stats.Covariance.from_cholesky(chol)
+    gaussian = stats.multivariate_normal(draws.mean(axis=0), cov)
+    return gaussian
 
 
 def log_ratios(points, logq, log_prob_fn, batch_size, center=None):

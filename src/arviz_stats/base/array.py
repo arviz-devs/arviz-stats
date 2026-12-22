@@ -13,7 +13,7 @@ from scipy.linalg import solve_triangular
 
 from arviz_stats.base.density import _DensityBase
 from arviz_stats.base.diagnostics import _DiagnosticsBase
-from arviz_stats.base.evidence import Gaussian, log_ratios, solve_bridge
+from arviz_stats.base.evidence import fit_gaussian, log_ratios, solve_bridge
 from arviz_stats.base.stats_utils import make_ufunc
 
 
@@ -51,19 +51,6 @@ def process_ary_axes(ary, axes):
     reordered_axes = [i for i in range(ary.ndim) if i not in axes] + list(axes)
     ary = np.transpose(ary, axes=reordered_axes)
     return ary, np.arange(-len(axes), 0, dtype=int)
-
-
-def _bridge_draws(ary, chain_axis, draw_axis):
-    """Arrange posterior draws in chain, draw, parameter order."""
-    ary, chain_axis, draw_axis = process_chain_none(
-        np.asarray(ary, dtype=float), chain_axis, draw_axis
-    )
-    if ary.ndim != 3 or not ary.size:
-        raise ValueError(
-            "Expected samples with chain, draw and parameter axes. "
-            "Set chain_axis=None for a (draw, parameter) matrix."
-        )
-    return np.moveaxis(ary, (chain_axis, draw_axis), (0, 1))
 
 
 def _prepare_bivariate_inputs(x, y, axis, weights=None):
@@ -1567,18 +1554,24 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         if not callable(log_prob_fn):
             raise TypeError("log_prob_fn must be callable.")
 
-        x = _bridge_draws(ary, chain_axis, draw_axis)
-        chains, draws, _ = x.shape
+        ary = np.asarray(ary, dtype=float)
+        ary, chain_axis, draw_axis = process_chain_none(ary, chain_axis, draw_axis)
+        if ary.ndim != 3:
+            raise ValueError(
+                "Expected samples with chain, draw and parameter axes. "
+                "Set chain_axis=None for a (draw, parameter) matrix."
+            )
+        ary = np.moveaxis(ary, (chain_axis, draw_axis), (0, 1))
+        chains, draws, p = ary.shape
         split = round(draws / 2)
         if draws - split < 4:
             raise ValueError("At least four evaluation draws per chain are required for ESS.")
-        if not np.isfinite(x).all():
+        if not np.isfinite(ary).all():
             raise ValueError("Draws must be finite.")
 
-        p = x.shape[-1]
-        gaussian = Gaussian.fit(x[:, :split].reshape(-1, p))
+        gaussian = fit_gaussian(ary[:, :split].reshape(-1, p))
 
-        held_out = x[:, split:]
+        held_out = ary[:, split:]
         n_eff = float(np.median(self.ess(held_out, chain_axis=0, draw_axis=1, method="mean")))
         if not np.isfinite(n_eff) or n_eff <= 0:
             raise ValueError("Could not estimate posterior ESS. Check chain mixing.")
@@ -1595,7 +1588,8 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         iterations = np.empty(repetitions, dtype=int)
 
         for i in range(repetitions):
-            proposal_draws, logq = gaussian.sample(rng, len(points))
+            proposal_draws = gaussian.rvs(len(points), random_state=rng)
+            logq = gaussian.logpdf(proposal_draws)
             proposal = log_ratios(proposal_draws, logq, log_prob_fn, batch_size, center)
             estimates[i], iterations[i], num, den = solve_bridge(
                 posterior, proposal, n_eff, max_iters
