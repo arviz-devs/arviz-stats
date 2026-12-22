@@ -60,7 +60,7 @@ def isotonic_fit(
         raise ValueError(f"Invalid data_type '{data_type}'. Must be one of {valid_data_types}.")
 
     for v_name in var_names:
-        preds = pp[v_name]
+        preds = pp[v_name].transpose(sample_dim, ...)
         observed = dt.observed_data[v_name]
 
         if data_type == "binary":
@@ -149,7 +149,7 @@ def _isotonic_fit(pred, obs, ci_prob, residuals, preds, x_var):
     residuals : bool
         If True, compute residuals (CEP - pred) instead of CEP.
     preds : array-like
-        Full posterior predictive samples. Will be transposed if needed to shape (n_samples, n_obs).
+        Full posterior predictive samples with shape (n_samples, n_obs).
     x_var : array-like
         Variable to use for x-axis.
     """
@@ -169,8 +169,6 @@ def _isotonic_fit(pred, obs, ci_prob, residuals, preds, x_var):
     cep = isotonic_regression(obs_sorted, increasing=True).x
 
     preds_array = np.asarray(preds)
-    if preds_array.shape[0] == len(pred_sorted):
-        preds_array = preds_array.T
     n_draws = preds_array.shape[0]
     result = np.zeros((n_draws, len(pred_sorted)))
 

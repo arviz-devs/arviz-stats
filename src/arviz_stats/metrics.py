@@ -170,7 +170,8 @@ def bayesian_r2(
 
     r_squared = mu_pred.azstats.bayesian_r2(
         scale=scale, sample_dims=sample_dims, scale_kind=scale_kind, circular=circular
-    ).values.ravel()
+    )
+    r_squared = r_squared.transpose(*sample_dims).values.ravel()
 
     if summary:
         return _summary_r2("bayesian", r_squared, point_estimate, ci_kind, ci_prob, round_to)
@@ -314,7 +315,8 @@ def residual_r2(
 
     r_squared = mu_pred.azstats.residual_r2(
         y_obs=y_true, sample_dims=sample_dims, circular=circular
-    ).values.ravel()
+    )
+    r_squared = r_squared.transpose(*sample_dims).values.ravel()
 
     if summary:
         return _summary_r2("residual", r_squared, point_estimate, ci_kind, ci_prob, round_to)
