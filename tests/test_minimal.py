@@ -333,6 +333,18 @@ def test_histogram_axis_none():
     np.testing.assert_array_equal(edges, expected_edges)
 
 
+@pytest.mark.parametrize("weighted", [False, True])
+def test_histogram_padded_draws(weighted):
+    """Padding shorter chains must not affect bin edges or sample weights."""
+    draws = np.array([[1.0, 2.0, 3.0, 4.0], [2.0, np.nan, 4.0, 6.0]])
+    weights = np.array([[1, 2, 3, 4], [2, 9, 3, 5]]) if weighted else None
+
+    counts, edges = array_stats.histogram(draws, bins=2, weights=weights, density=False)
+
+    np.testing.assert_allclose(edges, [[1, 2.5, 4], [2, 4, 6]])
+    np.testing.assert_array_equal(counts, [[3, 7], [2, 8]] if weighted else [[2, 2], [1, 2]])
+
+
 def test_histogram_density(data_c0d1):
     hist, edges = array_stats.histogram(data_c0d1, bins=20, density=True, axis=(0, 1))
     assert hist.shape[0] == 3
