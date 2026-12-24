@@ -743,5 +743,3 @@ def test_ess_local_invalid_prob_length():
     ary = np.random.default_rng(42).normal(size=(4, 100))
     with pytest.raises(ValueError, match="upper and lower bound"):
         array_stats.ess(ary, method="local", prob=[0.1, 0.5, 0.9])
-
-
