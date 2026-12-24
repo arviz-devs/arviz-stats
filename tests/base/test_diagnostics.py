@@ -731,15 +731,17 @@ def test_pgeneralized_pareto_upper_tail_precision():
     np.testing.assert_allclose(log_p, -40.060237316772934, rtol=1e-12)
 
 
-@pytest.mark.parametrize("method", ["tail", "quantile", "local"])
-def test_ess_missing_prob_raises(method):
+@pytest.mark.parametrize("method_name", ["_ess_tail", "_ess_quantile", "_ess_local"])
+def test_ess_missing_prob_raises(method_name):
     ary = np.random.default_rng(42).normal(size=(4, 100))
+    method = getattr(array_stats, method_name)
     with pytest.raises(TypeError, match="Prob not defined"):
-        array_stats.ess(ary, method=method, prob=None)
+        method(ary, prob=None)
 
 
 def test_ess_local_invalid_prob_length():
     ary = np.random.default_rng(42).normal(size=(4, 100))
     with pytest.raises(ValueError, match="upper and lower bound"):
         array_stats.ess(ary, method="local", prob=[0.1, 0.5, 0.9])
+
 
