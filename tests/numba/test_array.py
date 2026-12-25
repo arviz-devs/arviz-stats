@@ -159,6 +159,18 @@ class TestNumbaArray:
         bin_width = edges[1] - edges[0]
         assert_allclose(np.sum(hist) * bin_width, 1.0, rtol=0.01)
 
+    def test_histogram_density_with_range(self, rng):
+        from arviz_stats.base.array import BaseArray
+
+        numba_stats = NumbaArray()
+        base_stats = BaseArray()
+        ary = rng.normal(size=1000)
+        hist, edges = numba_stats._histogram(ary, bins=10, range=(-1.0, 1.0), density=True)
+        base_hist, base_edges = base_stats._histogram(ary, bins=10, range=(-1.0, 1.0), density=True)
+        assert_allclose(np.sum(hist * np.diff(edges)), 1.0)
+        assert_allclose(hist, base_hist)
+        assert_allclose(edges, base_edges)
+
     def test_histogram_bins_none(self, rng):
         array_stats = NumbaArray()
         ary = rng.normal(size=100)

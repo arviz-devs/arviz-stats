@@ -94,7 +94,9 @@ class NumbaArray(BaseArray):
         hist, bin_edges = _histogram_jit(ary, bins, range)
         if density:
             widths = bin_edges[1:] - bin_edges[:-1]
-            hist = np.divide(hist, len(ary) * widths, out=np.zeros(widths.shape), where=widths > 0)
+            hist = np.divide(
+                hist, hist.sum() * widths, out=np.zeros(widths.shape), where=widths > 0
+            )
         return hist, bin_edges
 
     @property
