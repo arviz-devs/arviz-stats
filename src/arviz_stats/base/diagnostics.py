@@ -79,21 +79,6 @@ class _DiagnosticsBase(_CoreBase):
         """Express angles as wrapped deviations from their pooled circular mean."""
         return self._circular_standardize(ary - self.circular_mean(ary))
 
-    def _circular(self, ary, func, **kwargs):
-        """Apply a diagnostic to angles on their deviations from the circular mean."""
-        return func(self._circular_center(ary), **kwargs)
-
-    def _ess_circular_moment(self, ary, method, relative=False):
-        """Compute the ess of the circular mean or sd.
-
-        The MCSE of the circular mean depends on the sines of the deviations from the
-        circular mean, and that of the circular sd on their cosines.
-        """
-        ary = np.asarray(ary)
-        dev = ary - self.circular_mean(ary)
-        trig = np.sin(dev) if method == "mean" else np.cos(dev)
-        return self._ess_mean(trig, relative=relative)
-
     def _rhat(self, ary):  # pylint: disable=no-self-use
         """Compute the rhat for a 2d array."""
         ary = np.asarray(ary, dtype=float)
@@ -113,7 +98,7 @@ class _DiagnosticsBase(_CoreBase):
         )
         return rhat_value
 
-    def _rhat_rank(self, ary):
+    def _rhat_rank(self, ary, circular=False):
         """Compute the rank normalized rhat for 2d array.
 
         Computation follows https://arxiv.org/abs/1903.08008
@@ -121,6 +106,8 @@ class _DiagnosticsBase(_CoreBase):
         ary = np.asarray(ary)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 2}):
             return np.nan
+        if circular:
+            ary = self._circular_center(ary)
         split_ary = self._split_chains(ary)
         rhat_bulk = self._rhat(self._z_scale(split_ary))
 
@@ -130,30 +117,38 @@ class _DiagnosticsBase(_CoreBase):
         rhat_rank = max(rhat_bulk, rhat_tail)
         return rhat_rank
 
-    def _rhat_folded(self, ary):
+    def _rhat_folded(self, ary, circular=False):
         """Calculate split-Rhat for folded z-values."""
         ary = np.asarray(ary)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 2}):
             return np.nan
+        if circular:
+            ary = self._circular_center(ary)
         ary = self._z_fold(self._split_chains(ary))
         return self._rhat(ary)
 
-    def _rhat_z_scale(self, ary):
+    def _rhat_z_scale(self, ary, circular=False):
         ary = np.asarray(ary)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 2}):
             return np.nan
+        if circular:
+            ary = self._circular_center(ary)
         return self._rhat(self._z_scale(self._split_chains(ary)))
 
-    def _rhat_split(self, ary):
+    def _rhat_split(self, ary, circular=False):
         ary = np.asarray(ary)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 2}):
             return np.nan
+        if circular:
+            ary = self._circular_center(ary)
         return self._rhat(self._split_chains(ary))
 
-    def _rhat_identity(self, ary):
+    def _rhat_identity(self, ary, circular=False):
         ary = np.asarray(ary)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 2}):
             return np.nan
+        if circular:
+            ary = self._circular_center(ary)
         return self._rhat(ary)
 
     def _ess(self, ary, relative=False):
@@ -176,16 +171,18 @@ class _DiagnosticsBase(_CoreBase):
             ess = np.nan
         return ess
 
-    def _ess_bulk(self, ary, relative=False):
+    def _ess_bulk(self, ary, relative=False, circular=False):
         """Compute the effective sample size for the bulk."""
         ary = np.asarray(ary)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 1}):
             return np.nan
+        if circular:
+            ary = self._circular_center(ary)
         z_scaled = self._z_scale(self._split_chains(ary))
         ess_bulk = self._ess(z_scaled, relative=relative)
         return ess_bulk
 
-    def _ess_tail(self, ary, prob, relative=False):
+    def _ess_tail(self, ary, prob, relative=False, circular=False):
         """Compute the effective sample size for the tail.
 
         If `prob` defined, ess = min(qess(prob), qess(1-prob))
@@ -198,43 +195,54 @@ class _DiagnosticsBase(_CoreBase):
         ary = np.asarray(ary)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 1}):
             return np.nan
+        if circular:
+            ary = self._circular_center(ary)
 
         prob_low, prob_high = prob
         quantile_low_ess = self._ess_quantile(ary, prob_low, relative=relative)
         quantile_high_ess = self._ess_quantile(ary, prob_high, relative=relative)
         return min(quantile_low_ess, quantile_high_ess)
 
-    def _ess_mean(self, ary, relative=False):
+    def _ess_mean(self, ary, relative=False, circular=False):
         """Compute the effective sample size for the mean."""
         ary = np.asarray(ary)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 1}):
             return np.nan
+        if circular:
+            ary = np.sin(ary - self.circular_mean(ary))
         return self._ess(self._split_chains(ary), relative=relative)
 
-    def _ess_sd(self, ary, relative=False):
+    def _ess_sd(self, ary, relative=False, circular=False):
         """Compute the effective sample size for the sd."""
         ary = np.asarray(ary)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 1}):
             return np.nan
-        ary = (ary - ary.mean()) ** 2
+        if circular:
+            ary = np.cos(ary - self.circular_mean(ary))
+        else:
+            ary = (ary - ary.mean()) ** 2
         return self._ess(self._split_chains(ary), relative=relative)
 
-    def _ess_quantile(self, ary, prob, relative=False):
+    def _ess_quantile(self, ary, prob, relative=False, circular=False):
         """Compute the effective sample size for the specific residual."""
         ary = np.asarray(ary)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 1}):
             return np.nan
+        if circular:
+            ary = self._circular_center(ary)
         if prob is None:
             raise TypeError("Prob not defined.")
         quantile = self.quantile(ary, prob, axis=None)
         iquantile = ary <= quantile
         return self._ess(self._split_chains(iquantile), relative=relative)
 
-    def _ess_local(self, ary, prob, relative=False):
+    def _ess_local(self, ary, prob, relative=False, circular=False):
         """Compute the effective sample size for the specific residual."""
         ary = np.asarray(ary)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 1}):
             return np.nan
+        if circular:
+            ary = self._circular_center(ary)
         if prob is None:
             raise TypeError("Prob not defined.")
         if len(prob) != 2:
@@ -243,42 +251,52 @@ class _DiagnosticsBase(_CoreBase):
         iquantile = (quantile[0] <= ary) & (ary <= quantile[1])
         return self._ess(self._split_chains(iquantile), relative=relative)
 
-    def _ess_z_scale(self, ary, relative=False):
+    def _ess_z_scale(self, ary, relative=False, circular=False):
         """Calculate ess for z-scaLe."""
         ary = np.asarray(ary)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 1}):
             return np.nan
+        if circular:
+            ary = self._circular_center(ary)
         return self._ess(self._z_scale(self._split_chains(ary)), relative=relative)
 
-    def _ess_folded(self, ary, relative=False):
+    def _ess_folded(self, ary, relative=False, circular=False):
         """Calculate split-ess for folded data."""
         ary = np.asarray(ary)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 1}):
             return np.nan
+        if circular:
+            ary = self._circular_center(ary)
         return self._ess(self._z_fold(self._split_chains(ary)), relative=relative)
 
-    def _ess_median(self, ary, relative=False):
+    def _ess_median(self, ary, relative=False, circular=False):
         """Calculate split-ess for median."""
         ary = np.asarray(ary)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 1}):
             return np.nan
+        if circular:
+            ary = self._circular_center(ary)
         return self._ess_quantile(ary, 0.5, relative=relative)
 
-    def _ess_mad(self, ary, relative=False):
+    def _ess_mad(self, ary, relative=False, circular=False):
         """Calculate split-ess for mean absolute deviance."""
         ary = np.asarray(ary)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 1}):
             return np.nan
+        if circular:
+            ary = self._circular_center(ary)
         ary = abs(ary - np.median(ary))
         ary = ary <= np.median(ary)
         ary = self._z_scale(self._split_chains(ary))
         return self._ess(ary, relative=relative)
 
-    def _ess_identity(self, ary, relative=False):
+    def _ess_identity(self, ary, relative=False, circular=False):
         """Calculate ess."""
         ary = np.asarray(ary)
         if _not_valid(ary, shape_kwargs={"min_draws": 4, "min_chains": 1}):
             return np.nan
+        if circular:
+            ary = self._circular_center(ary)
         return self._ess(ary, relative=relative)
 
     def _mcse_mean(self, ary, circular=False):

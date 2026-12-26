@@ -6,7 +6,6 @@ batching as necessary.
 """
 
 import warnings
-from functools import partial
 
 import numpy as np
 from scipy.linalg import solve_triangular
@@ -246,11 +245,7 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         ary, chain_axis, draw_axis = process_chain_none(ary, chain_axis, draw_axis)
         ary, _ = process_ary_axes(ary, [chain_axis, draw_axis])
         ess_func = getattr(self, f"_ess_{method}")
-        if circular and method in ("mean", "sd"):
-            ess_func = partial(self._ess_circular_moment, method=method)
-        elif circular:
-            ess_func = partial(self._circular, func=ess_func)
-        func_kwargs = {"relative": relative}
+        func_kwargs = {"relative": relative, "circular": circular}
         if prob is not None:
             func_kwargs["prob"] = prob
         ess_array = make_ufunc(ess_func, n_output=1, n_input=1, n_dims=2, ravel=False)
@@ -277,10 +272,8 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         ary, chain_axis, draw_axis = process_chain_none(ary, chain_axis, draw_axis)
         ary, _ = process_ary_axes(ary, [chain_axis, draw_axis])
         rhat_func = getattr(self, f"_rhat_{method}")
-        if circular:
-            rhat_func = partial(self._circular, func=rhat_func)
         rhat_array = make_ufunc(rhat_func, n_output=1, n_input=1, n_dims=2, ravel=False)
-        return rhat_array(ary)
+        return rhat_array(ary, circular=circular)
 
     def rhat_nested(self, ary, superchain_ids, method="rank", chain_axis=-2, draw_axis=-1):
         """Compute nested rhat on array-like inputs.
