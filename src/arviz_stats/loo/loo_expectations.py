@@ -333,7 +333,26 @@ def loo_r2(
     circular=False,
     round_to=None,
 ):
-    """Compute LOO-adjusted :math:`R^2`.
+    r"""Compute LOO-adjusted :math:`R^2`.
+
+    It is defined as
+
+    .. math::
+
+        R^2 = 1 - \frac{\mathrm{Var}_{n=1}^N e_n}{\mathrm{Var}_{n=1}^N y_n}
+
+    where :math:`e_n = \mu_n - y_n` are the LOO residuals and :math:`\mu_n` is the mean of the
+    LOO predictive distribution of :math:`y_n`. Its uncertainty is estimated with Dirichlet
+    weights over the observations (Bayesian bootstrap).
+
+    For circular data (angles in radians) the LOO-adjusted :math:`R^2` follows [1]_
+
+    .. math::
+
+        R^2 = 1 - \frac{\sum_n (1 - \cos(y_n - \mu_n))}{\sum_n (1 - \cos(y_n - \bar y))}
+
+    where :math:`\mu_n` is the circular mean of the LOO predictive distribution of
+    :math:`y_n` and :math:`\bar y` is the circular mean of the observations.
 
     Parameters
     ----------
@@ -359,10 +378,7 @@ def loo_r2(
         Defaults values are defined in rcParams["stats.ci_prob"]. Ignored if
         summary is False.
     circular: bool
-        Whether to compute the Bayesian :math:`R^2` for circular data. Defaults to False.
-        It's assumed that the circular data is in radians and ranges from -π to π.
-        We use the same definition of :math:`R^2` for circular data as in the linear case,
-        but using circular variance instead of regular variance.
+        Whether the data are angles in radians. Defaults to False.
     round_to: int or str or None, optional
      If integer, number of decimal places to round the result. Integers can be negative.
         If string of the form '2g' number of significant digits to round the result.
@@ -397,6 +413,13 @@ def loo_r2(
 
         In [1]: data = load_arviz_data('periwinkles')
            ...: loo_r2(data, var_name='direction', circular=True)
+
+    References
+    ----------
+
+    .. [1] Francisco-Fernández and Meilán-Vila. *Analyzing directional errors in spatial
+        orientation using nonparametric circular regression with mixed covariates*.
+        arXiv preprint (2026) https://arxiv.org/abs/2604.21498
     """
     if point_estimate is None:
         point_estimate = rcParams["stats.point_estimate"]

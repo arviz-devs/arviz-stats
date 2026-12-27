@@ -9,7 +9,7 @@ import numpy as np
 from scipy import stats
 from scipy.special import gammaln, logsumexp  # pylint: disable=no-name-in-module
 
-from arviz_stats.base.circular_utils import circular_diff, circular_mean, circular_sd, circular_var
+from arviz_stats.base.circular_utils import circular_mean, circular_sd, circular_var
 from arviz_stats.base.core import _CoreBase
 from arviz_stats.base.stats_utils import not_valid as _not_valid
 
@@ -675,17 +675,16 @@ class _DiagnosticsBase(_CoreBase):
         y_obs = np.asarray(y_obs).ravel()
         ypred_loo = np.asarray(ypred_loo).ravel()
 
-        if circular:
-            eloo = circular_diff(ypred_loo, y_obs)
-        else:
-            eloo = ypred_loo - y_obs
-
         n = len(y_obs)
         rd = stats.dirichlet.rvs(np.ones(n), size=n_simulations, random_state=random_state)
 
         if circular:
-            loo_r_squared = 1 - circular_var(eloo, rd)
+            y_mean = np.angle(np.sum(rd * np.exp(1j * y_obs), axis=1, keepdims=True))
+            sse = np.sum(rd * (1 - np.cos(y_obs - ypred_loo)), axis=1)
+            sst = np.sum(rd * (1 - np.cos(y_obs - y_mean)), axis=1)
+            loo_r_squared = np.clip(1 - sse / sst, -1, 1)
         else:
+            eloo = ypred_loo - y_obs
             vary = (np.sum(rd * y_obs**2, axis=1) - np.sum(rd * y_obs, axis=1) ** 2) * (n / (n - 1))
             vareloo = (np.sum(rd * eloo**2, axis=1) - np.sum(rd * eloo, axis=1) ** 2) * (
                 n / (n - 1)
@@ -1645,7 +1644,10 @@ class _DiagnosticsBase(_CoreBase):
                 scale = scale**2
 
         if circular:
-            return 1 - scale
+            if np.any(scale > 1):
+                raise ValueError("For circular response, scale must be a circular variance.")
+            rho_mu = np.abs(np.mean(np.exp(1j * mu_pred), axis=1))
+            return 1 - scale / (1 - rho_mu * (1 - scale))
 
         var_y_est = np.var(mu_pred, axis=1, ddof=1)
         r2 = var_y_est / (var_y_est + scale)
@@ -1676,7 +1678,10 @@ class _DiagnosticsBase(_CoreBase):
         array-like  (sample, dims)
         """
         if circular:
-            return 1 - circular_var(circular_diff(y_obs, mu_pred))
+            y_mean = np.angle(np.mean(np.exp(1j * y_obs)))
+            sse = np.sum(1 - np.cos(y_obs - mu_pred), axis=1)
+            sst = np.sum(1 - np.cos(y_obs - y_mean))
+            return 1 - sse / sst
 
         var_y_est = np.var(mu_pred, axis=1, ddof=1)
         var_e = np.var(y_obs - mu_pred, axis=1, ddof=1)
