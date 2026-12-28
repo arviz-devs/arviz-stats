@@ -232,6 +232,7 @@ refer you to other pages for the full argument or algorithm descriptions.
 .. autosummary::
    :toctree: generated/
 
+   arviz_stats.base.array_stats.bridge_sampler
    arviz_stats.base.array_stats.log_lik_nonfactorized
    arviz_stats.base.array_stats.loo
    arviz_stats.base.array_stats.loo_approximate_posterior
