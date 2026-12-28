@@ -10,7 +10,9 @@ from arviz_base.utils import _var_names
 from arviz_base.validate import validate_or_use_rcparam, validate_sample_dims
 
 from arviz_stats.base import array_stats
+from arviz_stats.base.circular_utils import circular_diff, circular_mean
 from arviz_stats.loo import loo_pit
+from arviz_stats.validate import validate_circ_var_names
 
 __all__ = ["text_loo_pit", "text_ppc_pit"]
 
@@ -209,7 +211,7 @@ def _pit_uniformity_check(
     return None
 
 
-def get_ppc_pit(predictive_dist, observed_dist, sample_dims, method):
+def get_ppc_pit(predictive_dist, observed_dist, sample_dims, method, circ_var_names=None):
     """Compute PIT values, with optional Pareto tail refinement.
 
     The probability of the posterior predictive being less than or equal to the observed data
@@ -226,8 +228,17 @@ def get_ppc_pit(predictive_dist, observed_dist, sample_dims, method):
         Dimensions to reduce.
     method : {"pot_c", "prit_c", "piet_c"}
         The method to use for PIT computation.
+    circ_var_names : str or list of str, optional
+        Variables that are angles in radians. For each observation, the observed value and the
+        predictive draws are expressed as deviations from the circular mean of those draws, so
+        the circle is cut opposite that mean.
     """
     rng = np.random.default_rng(214)
+    circ_var_names = validate_circ_var_names(circ_var_names, observed_dist)
+    for var in circ_var_names:
+        center = circular_mean(predictive_dist[var], dims=sample_dims)
+        predictive_dist = predictive_dist.assign({var: circular_diff(predictive_dist[var], center)})
+        observed_dist = observed_dist.assign({var: circular_diff(observed_dist[var], center)})
 
     pareto_pit = method in ("pot_c", "piet_c")
 

@@ -10,7 +10,7 @@ from xarray_einstats import stats
 from arviz_stats.base.circular_utils import circular_diff, circular_mean, circular_sd
 from arviz_stats.base.stats_utils import get_decimal_places_from_se, round_num
 from arviz_stats.utils import _apply_multi_input_function
-from arviz_stats.validate import validate_dims
+from arviz_stats.validate import validate_circ_var_names, validate_dims
 
 __all__ = ["summary", "ci_in_rope", "mean", "median", "mode", "std", "var", "iqr", "mad"]
 
@@ -191,7 +191,7 @@ def summary(
 
     var_cols = list(dataset.data_vars)
     summary_args = (kind, sample_dims, ci_prob, ci_kind, skipna)
-    circ_var_names = _validate_circ_var_names(circ_var_names, dataset)
+    circ_var_names = validate_circ_var_names(circ_var_names, dataset)
     if circ_var_names:
         lin_vars = [var for var in var_cols if var not in circ_var_names]
         results = [_circular_summary_dataset(dataset[circ_var_names], *summary_args)]
@@ -308,15 +308,6 @@ def _summary_dataset(dataset, kind, sample_dims, ci_prob, ci_kind, skipna):
         to_concat.extend((mcse_mean, ess_mean, min_ss))
 
     return xr.concat(to_concat, dim="summary")
-
-
-def _validate_circ_var_names(circ_var_names, dataset):
-    """Return `circ_var_names` as a list of variables present in `dataset`."""
-    circ_var_names = [circ_var_names] if isinstance(circ_var_names, str) else circ_var_names or []
-    missing = [var for var in circ_var_names if var not in dataset.data_vars]
-    if missing:
-        raise KeyError(f"circ_var_names not found in the summarized variables: {missing}")
-    return list(circ_var_names)
 
 
 def _circular_summary_dataset(dataset, kind, sample_dims, *args):
