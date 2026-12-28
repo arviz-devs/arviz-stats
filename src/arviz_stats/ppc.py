@@ -279,6 +279,7 @@ def text_ppc_pit(
     filter_vars=None,
     coords=None,
     sample_dims=None,
+    circ_var_names=None,
     group="posterior_predictive",
     method="pot_c",
     envelope_prob=None,
@@ -318,6 +319,9 @@ def text_ppc_pit(
     sample_dims : iterable of hashable, optional
         Dimensions to be considered sample dimensions.
         Default from ``rcParams["data.sample_dims"]``.
+    circ_var_names : str or list of str, optional
+        Variables that are angles in radians. Their PIT values are computed on deviations from
+        the circular mean of the predictive draws of each observation.
     group : str, default "posterior_predictive"
         Group to compute the PIT values from. It can also be "prior_predictive".
     method : {"pot_c", "prit_c", "piet_c"}, default "pot_c"
@@ -394,7 +398,13 @@ def text_ppc_pit(
     warn_if_prior_predictive(group)
 
     sample_dims = validate_sample_dims(sample_dims, data=predictive_dist)
-    pit_dt = get_ppc_pit(predictive_dist, observed_dist, sample_dims=sample_dims, method=method)
+    pit_dt = get_ppc_pit(
+        predictive_dist,
+        observed_dist,
+        sample_dims=sample_dims,
+        method=method,
+        circ_var_names=circ_var_names,
+    )
 
     return _pit_uniformity_check(
         pit_dt["ecdf_pit"].dataset,
@@ -414,6 +424,7 @@ def text_loo_pit(
     filter_vars=None,
     coords=None,
     sample_dims=None,
+    circ_var_names=None,
     group="posterior_predictive",
     method="pot_c",
     envelope_prob=None,
@@ -447,6 +458,9 @@ def text_loo_pit(
     sample_dims : iterable of hashable, optional
         Dimensions to be considered sample dimensions.
         Default from ``rcParams["data.sample_dims"]``.
+    circ_var_names : str or list of str, optional
+        Variables that are angles in radians. Their LOO-PIT values are computed on deviations
+        from the LOO predictive circular mean of each observation.
     group : str, default "posterior_predictive"
         Group to compute the PIT values from. Only "posterior_predictive" is currently supported.
     method : {"pot_c", "prit_c", "piet_c"}, default "pot_c"
@@ -533,7 +547,12 @@ def text_loo_pit(
     _, observed_dist = _process_groups(dt, group, var_names, filter_vars, coords)
     warn_if_binary(observed_dist, None)
 
-    pit_ds = loo_pit(dt, var_names=list(observed_dist.data_vars), pareto_pit=pareto_pit)
+    pit_ds = loo_pit(
+        dt,
+        var_names=list(observed_dist.data_vars),
+        pareto_pit=pareto_pit,
+        circ_var_names=circ_var_names,
+    )
     if coords is not None:
         pit_ds = pit_ds.sel(coords)
 
