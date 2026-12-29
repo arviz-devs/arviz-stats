@@ -1,10 +1,13 @@
 """Compute leave one out (PSIS-LOO) probability integral transform (PIT) values."""
 
+import numpy as np
 import xarray as xr
 from arviz_base import convert_to_datatree, extract
 
+from arviz_stats.base.circular_utils import circular_diff, circular_mean
 from arviz_stats.loo.loo_helper import _get_r_eff
 from arviz_stats.utils import get_log_likelihood_dataset
+from arviz_stats.validate import validate_circ_var_names
 
 
 def loo_pit(
@@ -14,6 +17,7 @@ def loo_pit(
     pareto_k=None,
     random_state=None,
     pareto_pit=False,
+    circ_var_names=None,
 ):
     r"""Compute leave one out (PSIS-LOO) probability integral transform (PIT) values.
 
@@ -42,6 +46,10 @@ def loo_pit(
     random_state : int or Generator, optional
         Random seed or numpy Generator for tie-breaking randomization in discrete data.
         If None, uses seed 214 for reproducibility.
+    circ_var_names : str or list of str, optional
+        Variables that are angles in radians. For each observation, the observed value and the
+        predictive draws are expressed as deviations from the circular mean of those draws, so
+        the circle is cut opposite that mean.
 
     Returns
     -------
@@ -123,17 +131,31 @@ def loo_pit(
         sample_dims=[],
     )
 
+    circ_var_names = validate_circ_var_names(circ_var_names, observed_data)
     loo_pit_values = xr.Dataset(coords=observed_data.coords)
 
     for var in var_names:
         pred = posterior_predictive[var]
         obs = observed_data[var]
+        var_log_weights = None if log_weights is None else log_weights[var]
+        var_pareto_k = None if pareto_k is None else pareto_k[var]
 
-        if log_weights is not None:
+        if var in circ_var_names:
+            if var_log_weights is None:
+                var_log_weights, var_pareto_k = log_likelihood[var].azstats.psislw(
+                    dim=sample_dims, r_eff=r_eff
+                )
+            weights = np.exp(var_log_weights - var_log_weights.max(sample_dims))
+            center = circular_mean(
+                pred, weights=weights / weights.sum(sample_dims), dims=sample_dims
+            )
+            pred, obs = circular_diff(pred, center), circular_diff(obs, center)
+
+        if var_log_weights is not None:
             pit_values, _ = pred.azstats.loo_pit(
                 y_obs=obs,
-                log_weights=log_weights[var],
-                pareto_k=pareto_k[var],
+                log_weights=var_log_weights,
+                pareto_k=var_pareto_k,
                 r_eff=r_eff,
                 sample_dims=sample_dims,
                 random_state=random_state,

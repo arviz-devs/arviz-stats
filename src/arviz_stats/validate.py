@@ -82,3 +82,23 @@ def validate_prob(prob, allow_0=False):
     if not allow_0 and not 1 >= prob > 0:
         raise ValueError(f"The value of prob should be in the interval (0, 1] but got {prob}")
     return prob
+
+
+def validate_circ_var_names(circ_var_names, dataset):
+    """Validate `circ_var_names` argument.
+
+    Parameters
+    ----------
+    circ_var_names : str, sequence of str or None
+    dataset : Dataset
+        Dataset whose variables `circ_var_names` must name.
+
+    Returns
+    -------
+    list
+    """
+    circ_var_names = [circ_var_names] if isinstance(circ_var_names, str) else circ_var_names or []
+    missing = [var for var in circ_var_names if var not in dataset.data_vars]
+    if missing:
+        raise KeyError(f"circ_var_names not found in the variables: {missing}")
+    return list(circ_var_names)

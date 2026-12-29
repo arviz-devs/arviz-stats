@@ -213,3 +213,28 @@ def test_loo_pit_random_state_with_discrete(rng):
     result_2 = loo_pit(discrete_data, random_state=42)
 
     assert_almost_equal(result_1["y"].values, result_2["y"].values, decimal=10)
+
+
+def test_loo_pit_circular_invariant_to_rotation():
+    rng = np.random.default_rng(3)
+    kappa = 4.0
+    mu = rng.vonmises(np.pi, 50, size=(2, 200, 1))
+    y_pred = rng.vonmises(mu, kappa, size=(2, 200, 30))
+    y = rng.vonmises(np.pi, kappa, size=30)
+
+    def wrap(x):
+        return (x + np.pi) % (2 * np.pi) - np.pi
+
+    def circular_loo_pit(shift):
+        dt = azb.from_dict(
+            {
+                "posterior": {"mu": mu[..., 0]},
+                "posterior_predictive": {"y": wrap(y_pred + shift)},
+                "log_likelihood": {"y": kappa * np.cos(y - mu)},
+                "observed_data": {"y": wrap(y + shift)},
+            },
+            dims={"y": ["obs"]},
+        )
+        return loo_pit(dt, circ_var_names="y")["y"]
+
+    assert_allclose(circular_loo_pit(0.0), circular_loo_pit(np.pi))

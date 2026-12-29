@@ -10,7 +10,9 @@ from arviz_base.utils import _var_names
 from arviz_base.validate import validate_or_use_rcparam, validate_sample_dims
 
 from arviz_stats.base import array_stats
+from arviz_stats.base.circular_utils import circular_diff, circular_mean
 from arviz_stats.loo import loo_pit
+from arviz_stats.validate import validate_circ_var_names
 
 __all__ = ["text_loo_pit", "text_ppc_pit"]
 
@@ -209,7 +211,7 @@ def _pit_uniformity_check(
     return None
 
 
-def get_ppc_pit(predictive_dist, observed_dist, sample_dims, method):
+def get_ppc_pit(predictive_dist, observed_dist, sample_dims, method, circ_var_names=None):
     """Compute PIT values, with optional Pareto tail refinement.
 
     The probability of the posterior predictive being less than or equal to the observed data
@@ -226,8 +228,17 @@ def get_ppc_pit(predictive_dist, observed_dist, sample_dims, method):
         Dimensions to reduce.
     method : {"pot_c", "prit_c", "piet_c"}
         The method to use for PIT computation.
+    circ_var_names : str or list of str, optional
+        Variables that are angles in radians. For each observation, the observed value and the
+        predictive draws are expressed as deviations from the circular mean of those draws, so
+        the circle is cut opposite that mean.
     """
     rng = np.random.default_rng(214)
+    circ_var_names = validate_circ_var_names(circ_var_names, observed_dist)
+    for var in circ_var_names:
+        center = circular_mean(predictive_dist[var], dims=sample_dims)
+        predictive_dist = predictive_dist.assign({var: circular_diff(predictive_dist[var], center)})
+        observed_dist = observed_dist.assign({var: circular_diff(observed_dist[var], center)})
 
     pareto_pit = method in ("pot_c", "piet_c")
 
@@ -268,6 +279,7 @@ def text_ppc_pit(
     filter_vars=None,
     coords=None,
     sample_dims=None,
+    circ_var_names=None,
     group="posterior_predictive",
     method="pot_c",
     envelope_prob=None,
@@ -307,6 +319,9 @@ def text_ppc_pit(
     sample_dims : iterable of hashable, optional
         Dimensions to be considered sample dimensions.
         Default from ``rcParams["data.sample_dims"]``.
+    circ_var_names : str or list of str, optional
+        Variables that are angles in radians. Their PIT values are computed on deviations from
+        the circular mean of the predictive draws of each observation.
     group : str, default "posterior_predictive"
         Group to compute the PIT values from. It can also be "prior_predictive".
     method : {"pot_c", "prit_c", "piet_c"}, default "pot_c"
@@ -383,7 +398,13 @@ def text_ppc_pit(
     warn_if_prior_predictive(group)
 
     sample_dims = validate_sample_dims(sample_dims, data=predictive_dist)
-    pit_dt = get_ppc_pit(predictive_dist, observed_dist, sample_dims=sample_dims, method=method)
+    pit_dt = get_ppc_pit(
+        predictive_dist,
+        observed_dist,
+        sample_dims=sample_dims,
+        method=method,
+        circ_var_names=circ_var_names,
+    )
 
     return _pit_uniformity_check(
         pit_dt["ecdf_pit"].dataset,
@@ -403,6 +424,7 @@ def text_loo_pit(
     filter_vars=None,
     coords=None,
     sample_dims=None,
+    circ_var_names=None,
     group="posterior_predictive",
     method="pot_c",
     envelope_prob=None,
@@ -436,6 +458,9 @@ def text_loo_pit(
     sample_dims : iterable of hashable, optional
         Dimensions to be considered sample dimensions.
         Default from ``rcParams["data.sample_dims"]``.
+    circ_var_names : str or list of str, optional
+        Variables that are angles in radians. Their LOO-PIT values are computed on deviations
+        from the LOO predictive circular mean of each observation.
     group : str, default "posterior_predictive"
         Group to compute the PIT values from. Only "posterior_predictive" is currently supported.
     method : {"pot_c", "prit_c", "piet_c"}, default "pot_c"
@@ -522,7 +547,12 @@ def text_loo_pit(
     _, observed_dist = _process_groups(dt, group, var_names, filter_vars, coords)
     warn_if_binary(observed_dist, None)
 
-    pit_ds = loo_pit(dt, var_names=list(observed_dist.data_vars), pareto_pit=pareto_pit)
+    pit_ds = loo_pit(
+        dt,
+        var_names=list(observed_dist.data_vars),
+        pareto_pit=pareto_pit,
+        circ_var_names=circ_var_names,
+    )
     if coords is not None:
         pit_ds = pit_ds.sel(coords)
 

@@ -10,7 +10,7 @@ from .helpers import importorskip
 azb = importorskip("arviz_base")
 xr = importorskip("xarray")
 
-from arviz_stats.ppc import text_loo_pit, text_ppc_pit
+from arviz_stats.ppc import get_ppc_pit, text_loo_pit, text_ppc_pit
 
 
 def _ppc_data(offset=0.0):
@@ -140,3 +140,49 @@ def test_text_loo_pit_subset(calibrated_ppc, capsys, labels, expected):
     assert top_points
     assert all(point["coords"]["obs"] in labels[60:70] for point in top_points)
     assert f"\n  {expected} 100.0%" in output
+
+
+def test_get_ppc_pit_circular_invariant_to_rotation():
+    rng = np.random.default_rng(3)
+    y_pred = rng.vonmises(np.pi, 4.0, size=(2, 200, 30))
+    y = rng.vonmises(np.pi, 4.0, size=30)
+
+    def wrap(x):
+        return (x + np.pi) % (2 * np.pi) - np.pi
+
+    def circular_pit(shift):
+        predictive = xr.Dataset({"y": (("chain", "draw", "obs"), wrap(y_pred + shift))})
+        observed = xr.Dataset({"y": ("obs", wrap(y + shift))})
+        pit = get_ppc_pit(predictive, observed, ["chain", "draw"], "prit_c", circ_var_names="y")
+        return pit["ecdf_pit"]["y"].values
+
+    np.testing.assert_allclose(circular_pit(0.0), circular_pit(np.pi))
+
+
+@pytest.mark.parametrize("text_pit", [text_ppc_pit, text_loo_pit])
+def test_text_pit_circular_invariant_to_rotation(text_pit):
+    rng = np.random.default_rng(3)
+    kappa = 4.0
+    mu = rng.vonmises(np.pi, 50, size=(2, 200, 1))
+    y_pred = rng.vonmises(mu, kappa, size=(2, 200, 30))
+    y = rng.vonmises(np.pi, kappa, size=30)
+
+    def wrap(x):
+        return (x + np.pi) % (2 * np.pi) - np.pi
+
+    def p_value(shift):
+        dt = azb.from_dict(
+            {
+                "posterior": {"mu": mu[..., 0]},
+                "posterior_predictive": {"y": wrap(y_pred + shift)},
+                "log_likelihood": {"y": kappa * np.cos(y - mu)},
+                "observed_data": {"y": wrap(y + shift)},
+            },
+            dims={"y": ["obs"]},
+        )
+        diagnostics = text_pit(
+            dt, circ_var_names="y", show_diagnostics=False, return_diagnostics=True
+        )
+        return diagnostics["y"]["p_value"]
+
+    np.testing.assert_allclose(p_value(0.0), p_value(np.pi))
