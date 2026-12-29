@@ -345,7 +345,13 @@ class _DiagnosticsBase(_CoreBase):
             return np.nan
         if circular:
             ary = self._circular_center(ary)
-        ess = self._ess_quantile(ary, prob)
+            _, pdf, _ = self.kde_circular(ary.ravel())
+            f_cut = 0.5 * (pdf[0] + pdf[-1])
+            q_i = ary <= self.quantile(ary, prob, axis=None)
+            psi = q_i - f_cut * np.sin(ary) / np.mean(np.cos(ary))
+            ess = prob * (1 - prob) * self._ess(self._split_chains(psi)) / np.var(psi, ddof=1)
+        else:
+            ess = self._ess_quantile(ary, prob)
         probability = [0.1586553, 0.8413447]
         with np.errstate(invalid="ignore"):
             ppf = stats.beta.ppf(probability, ess * prob + 1, ess * (1 - prob) + 1)
