@@ -14,6 +14,7 @@ from .helpers import importorskip
 azb = importorskip("arviz_base")
 xr = importorskip("xarray")
 
+from arviz_stats import ess
 from arviz_stats.accessors import check_var_name_subset, update_dims, update_kwargs_with_dims
 
 
@@ -87,6 +88,14 @@ def test_dataset_filter_vars(idata, filter_vars):
         filtered = ds.azstats.filter_vars(var_names=["a"], filter_vars=filter_vars)
         assert "a" in filtered.ds.data_vars
         assert "b" not in filtered.ds.data_vars
+
+
+def test_dataset_ess_repeated_var_names(centered_eight):
+    ds = centered_eight.posterior.dataset
+
+    assert set(ess(ds, var_names=["mu"]).data_vars) == {"mu"}
+    assert set(ess(ds).data_vars) == {"mu", "theta", "tau"}
+    assert set(ess(ds, var_names=["tau"]).data_vars) == {"tau"}
 
 
 @pytest.mark.parametrize("filter_vars", [None, "like", "regex"])
