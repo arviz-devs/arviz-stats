@@ -174,7 +174,9 @@ class BaseDataArray:
         )
 
     # pylint: disable=redefined-builtin
-    def histogram(self, da, dim=None, bins=None, range=None, weights=None, density=True):
+    def histogram(
+        self, da, dim=None, bins=None, range=None, weights=None, density=True, circular=False
+    ):
         """Compute histogram on DataArray input."""
         dims = validate_dims(dim)
         edges_dim = "edges_dim" if da.name is None else f"edges_dim_{da.name}"
@@ -225,6 +227,7 @@ class BaseDataArray:
             kwargs={
                 "density": density,
                 "axis": np.arange(-len(dims), 0, 1),
+                "circular": circular,
             },
             input_core_dims=input_core_dims,
             output_core_dims=[[hist_dim], [edges_dim]],

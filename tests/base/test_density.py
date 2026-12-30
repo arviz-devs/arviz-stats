@@ -7,7 +7,7 @@ from numpy.testing import assert_allclose
 from scipy.fft import dct
 from scipy.stats import gaussian_kde
 
-from arviz_stats.base.density import _DensityBase
+from arviz_stats.base.density import _a1inv, _DensityBase
 
 
 @pytest.fixture
@@ -193,8 +193,8 @@ class TestCircularHelpers:
         assert_allclose(integral, 1.0, rtol=0.01)
 
     @pytest.mark.parametrize("x", [0.0, 0.2, 0.5, 0.7, 0.84])
-    def test_a1inv_ranges(self, density, x):
-        result = density._a1inv(x)
+    def test_a1inv_ranges(self, x):
+        result = _a1inv(x)
         assert result >= 0
 
     def test_kappa_mle(self, density, rng):
@@ -417,6 +417,15 @@ class TestKDECircular:
         assert len(pdf) == 512
         assert bw > 0
 
+    def test_kde_circular_opposite_modes(self, density, rng):
+        x = np.concatenate((rng.vonmises(0.5, 8, 2000), rng.vonmises(0.5 - np.pi, 8, 2000)))
+        grid, pdf, _ = density.kde_circular(x)
+        # the density at the modes is 0.53, a flat estimate would give 1 / (2 pi) everywhere
+        at_modes = pdf[np.searchsorted(grid, [0.5 - np.pi, 0.5])]
+        between = pdf[np.searchsorted(grid, 0.5 - np.pi / 2)]
+        assert np.all(at_modes > 0.4)
+        assert between < 0.05
+
     def test_kde_circular_normalization(self, density, rng):
         x = rng.vonmises(0, 2, 1000)
         grid, pdf, _ = density.kde_circular(x, cumulative=False)
@@ -484,7 +493,7 @@ class TestKDECircular:
 
     def test_kde_circular_invalid_bw_string(self, density, rng):
         x = rng.vonmises(0, 2, 100)
-        with pytest.raises(ValueError, match="must be a positive numeric or `taylor`"):
+        with pytest.raises(ValueError, match="must be a positive numeric, `dpi` or `taylor`"):
             density.kde_circular(x, bw="invalid")
 
 

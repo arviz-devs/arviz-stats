@@ -145,7 +145,7 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         skipna : bool, default False
         **kwargs
             For continuous data, multimodal methods pass keywords to KDE with a ``bw`` default
-            of "taylor" for circular data, "isj" otherwise.
+            of "dpi" for circular data, "isj" otherwise.
             For discrete data, ``method="multimodal"`` accepts equal-width histogram ``bins``.
         """
         if not 1 >= prob > 0:
@@ -182,7 +182,7 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
                 func_kwargs.pop("circular")
                 func_kwargs.pop("skipna")
             else:
-                func_kwargs["bw"] = "isj" if not circular else "taylor"
+                func_kwargs["bw"] = "isj" if not circular else "dpi"
             func_kwargs.update(kwargs)
         else:
             extra_kwargs = list(kwargs.keys())
@@ -598,9 +598,21 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
             max(1, int(np.ceil(np.mean(n_y[mask])))),
         )
 
+    def _get_circular_bins(self, ary, bins, n_axes):
+        """Compute circular bin edges for each slice, padded to a common number of bins."""
+        if isinstance(bins, np.ndarray):
+            return bins
+        bininfo_ufunc = make_ufunc(self._circular_bininfo, n_output=3, n_input=1, n_dims=n_axes)
+        start, width, n_bins = bininfo_ufunc(ary, bins=bins)
+        edges = start[..., None] + width[..., None] * np.arange(int(np.nanmax(n_bins)) + 1)
+        # slices with fewer bins end in zero width bins
+        return np.minimum(edges, (start + width * n_bins)[..., None])
+
     # pylint: disable=redefined-builtin, too-many-return-statements
     # noqa: PLR0911
-    def histogram(self, ary, bins=None, range=None, weights=None, axis=-1, density=True):
+    def histogram(
+        self, ary, bins=None, range=None, weights=None, axis=-1, density=True, circular=False
+    ):
         """Compute a histogram over one or more axes.
 
         Parameters
@@ -620,6 +632,9 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
         density : bool, default True
             If True, normalize each histogram to have unit area. If False, return
             counts or sums of weights.
+        circular : bool, default False
+            Whether `ary` holds angles in radians. The bins then start in the largest gap
+            between draws and have equal widths, and `range` is ignored.
 
         Returns
         -------
@@ -643,6 +658,12 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
             weights = np.transpose(weights, axes=reordered_axes)
         ary = np.transpose(ary, axes=reordered_axes)
         broadcased_shape = ary.shape[: -len(axes)]
+        if circular:
+            bins = self._get_circular_bins(ary, bins, len(axes))
+            # move the angles into the 2π window covered by the bins
+            start = bins[..., :1].reshape(bins.shape[:-1] + (1,) * len(axes))
+            ary = start + np.mod(ary - start, 2 * np.pi)
+            range = None
 
         if bins is None or (isinstance(bins, str) and bins == "auto"):
             bins = self.get_bins(ary, axis=np.arange(-len(axes), 0, dtype=int))
@@ -858,8 +879,8 @@ class BaseArray(_DensityBase, _DiagnosticsBase):
 
             * bw : int, float, or str, optional
                 The bandwidth or the method to estimate it. Options include "scott",
-                "silverman", "isj", "experimental", or "taylor" (if circular).
-                Defaults to "experimental" (or "taylor" if circular).
+                "silverman", "isj", "experimental", or "dpi" and "taylor" (if circular).
+                Defaults to "experimental" (or "dpi" if circular).
             * bw_fct : float, optional
                 A multiplier for `bw` to tune smoothness manually. Defaults to 1.
             * adaptive : bool, optional

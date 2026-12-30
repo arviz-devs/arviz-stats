@@ -335,6 +335,7 @@ def histogram(
     range=None,  # pylint: disable=redefined-builtin
     weights=None,
     density=True,
+    circular=False,
 ):
     r"""Compute the batched histogram.
 
@@ -371,6 +372,11 @@ def histogram(
     range : array-like, optional
     weights : array-like, optional
     density : bool, default True
+    circular : bool, default False
+        Whether the data are angles in radians. The bins then start in the largest gap
+        between draws and have equal widths, chosen with the biased cross-validation rule
+        for rose diagrams of Tsuruta and Sagae (2023) unless `bins` gives their number.
+        `range` is ignored.
 
     Returns
     -------
@@ -423,6 +429,7 @@ def histogram(
         range=range,
         weights=weights,
         density=density,
+        circular=circular,
     )
 
 
