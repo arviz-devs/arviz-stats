@@ -238,6 +238,51 @@ def test_diagnose_var_names_flags(centered_eight):
     assert diagnostics["treedepth"]["n_max"] == 0
 
 
+def test_diagnose_ess_absolute_threshold(centered_eight):
+    _, diagnostics = diagnose(
+        centered_eight,
+        var_names=["mu"],
+        ess_min_ratio=0.0,
+        ess_threshold=100000,
+        show_diagnostics=False,
+        return_diagnostics=True,
+    )
+
+    assert diagnostics["ess"]["bad_params"] == ["mu"]
+    assert "mu" in diagnostics["ess"]["ess_values"]
+
+
+def test_diagnose_ess_both_thresholds(centered_eight):
+    _, diagnostics = diagnose(
+        centered_eight,
+        var_names=["mu"],
+        ess_min_ratio=2.0,
+        ess_threshold=100000,
+        show_diagnostics=False,
+        return_diagnostics=True,
+    )
+
+    assert diagnostics["ess"]["bad_params"] == ["mu"]
+    assert len(diagnostics["ess"]["bad_params"]) == len(
+        set(diagnostics["ess"]["bad_params"])
+    )
+
+
+def test_diagnose_rhat_independent_of_ess(centered_eight):
+    _, diagnostics = diagnose(
+        centered_eight,
+        var_names=["mu"],
+        ess_min_ratio=0.0,
+        ess_threshold=0,
+        rhat_max=0.0,
+        show_diagnostics=False,
+        return_diagnostics=True,
+    )
+
+    assert diagnostics["ess"]["bad_params"] == []
+    assert diagnostics["rhat"]["bad_params"] == ["mu"]
+    assert "mu" in diagnostics["rhat"]["rhat_values"]
+
 def test_diagnose_no_sample_stats(centered_eight, capsys):
     data_no_sample_stats = azb.from_dict({"posterior": {"mu": centered_eight.posterior["mu"]}})
 

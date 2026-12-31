@@ -961,14 +961,8 @@ def diagnose(
         )
         ess_min = np.minimum(ess_bulk.dataset, ess_tail.dataset)
     ess_ratio = ess_min / total_samples
+    below_minimum_params = []
     bad_ess_params = [var for var in ess_ratio.data_vars if (ess_ratio[var] < ess_min_ratio).any()]
-
-    diagnostics_results["ess"] = {
-        "bad_params": bad_ess_params,
-        "ess_values": ess_min[bad_ess_params],
-        "threshold_ratio": ess_min_ratio,
-        "total_samples": total_samples,
-    }
 
     messages.append("\nESS")
     if bad_ess_params:
@@ -1009,6 +1003,17 @@ def diagnose(
 
         if not bad_ess_params and not below_minimum_params:
             messages.append("Effective sample size satisfactory for all parameters.")
+
+    all_bad_ess_params = list(
+        dict.fromkeys(bad_ess_params + below_minimum_params)
+    )
+
+    diagnostics_results["ess"] = {
+        "bad_params": all_bad_ess_params,
+        "ess_values": ess_min[all_bad_ess_params],
+        "threshold_ratio": ess_min_ratio,
+        "total_samples": total_samples,
+    }
 
     # Check R-hat
     if stats is not None and "rhat" in stats:
