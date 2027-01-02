@@ -129,6 +129,7 @@ class NumbaArray(BaseArray):
                     "i": "isj",
                     "s": "silverman",
                     "y": "taylor",
+                    "d": "dpi",
                 }.get(bw, bw)
                 if circular:
                     grid_aux, pdf_aux, bw_aux = self.kde_circular(a, bw=bw, grid_len=len(grid_in))
@@ -171,7 +172,7 @@ class NumbaArray(BaseArray):
         falls back to the base implementation, as does a ``bw`` that is neither
         a string nor a number.
         """
-        bw = kwargs.get("bw", "taylor" if circular else "experimental")
+        bw = kwargs.get("bw", "dpi" if circular else "experimental")
         if (
             set(kwargs) - {"bw", "adaptive"}
             or isinstance(bw, bool)
@@ -191,6 +192,7 @@ class NumbaArray(BaseArray):
             "isj": "i",
             "silverman": "s",
             "taylor": "y",
+            "dpi": "d",
         }.get(bw, bw)
         adaptive = kwargs.get("adaptive", False)
 

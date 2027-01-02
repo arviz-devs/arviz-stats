@@ -527,6 +527,41 @@ class TestBinning:
         assert_allclose(edges[0], -2)
         assert_allclose(edges[-1], 2)
 
+    def test_histogram_circular(self, array_stats, rng):
+        ary = rng.vonmises(0, 4, size=1000)
+        ary = np.stack([ary, np.angle(np.exp(1j * (ary + np.pi)))])
+        density, edges = array_stats.histogram(ary, circular=True)
+        assert_allclose(density[0], density[1])
+        assert_allclose(np.diff(edges[0]), np.diff(edges[1]))
+        assert_allclose(np.mod(edges[1, 0] - edges[0, 0], 2 * np.pi), np.pi)
+        assert_allclose(np.sum(density * np.diff(edges), axis=-1), 1)
+
+    @pytest.mark.parametrize("kind", ["concentrated", "bimodal", "uniform"])
+    def test_histogram_circular_shape(self, array_stats, rng, kind):
+        if kind == "concentrated":  # about 2 degrees wide, across ±π
+            ary = rng.vonmises(3.1, 800, size=1000)
+        elif kind == "bimodal":  # modes π apart, where coarse bins hide both modes
+            ary = np.concatenate([rng.vonmises(0.5, 2, 500), rng.vonmises(0.5 + np.pi, 2, 500)])
+        else:
+            ary = rng.uniform(-np.pi, np.pi, size=1000)
+        counts, edges = array_stats.histogram(ary, circular=True, density=False)
+        assert counts.sum() == 1000
+        if kind == "uniform":
+            assert len(counts) <= 4
+            assert_allclose(edges[-1] - edges[0], 2 * np.pi)
+        else:
+            assert len(counts) > 15
+        if kind == "concentrated":
+            assert edges[-1] - edges[0] < 0.5
+
+    @pytest.mark.parametrize("bins", [2, 12])
+    def test_histogram_circular_int_bins(self, array_stats, rng, bins):
+        counts, _ = array_stats.histogram(
+            rng.vonmises(3, 4, size=100), bins=bins, circular=True, density=False
+        )
+        assert len(counts) == bins
+        assert counts.sum() == 100
+
     @pytest.mark.parametrize("axis", [0, 1, -1])
     def test_histogram_axis(self, array_stats, rng, axis):
         ary = rng.normal(size=(10, 20, 30))

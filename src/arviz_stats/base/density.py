@@ -21,6 +21,124 @@ from scipy.stats import binom
 from arviz_stats.base.core import _CoreBase
 
 
+def _fill_circle(width, n_bins):
+    """Widen the bins to cover the whole circle if the gap left is narrower than a bin."""
+    return 2 * np.pi / n_bins if 2 * np.pi - n_bins * width < width else width
+
+
+def _cut_at_gap(x):
+    """Sort angles and unwrap them to start at the first draw after the largest gap."""
+    x = np.sort(np.mod(x, 2 * np.pi))
+    cut = np.argmax(np.diff(x, append=x[0] + 2 * np.pi)) + 1
+    return np.concatenate((x[cut:], x[:cut] + 2 * np.pi))
+
+
+def _a1inv(x):
+    """Compute k such that I_1(k) / I_0(k) = x, with the approximation of Best and Fisher."""
+    if 0 <= x < 0.53:
+        return 2 * x + x**3 + (5 * x**5) / 6
+    if x < 0.85:
+        return -0.4 + 1.39 * x + 0.43 / (1 - x)
+    return 1 / (x**3 - 4 * x**2 + 3 * x)
+
+
+def _bessel_ratio(j, kappa):
+    """Compute I_j(kappa) / I_0(kappa)."""
+    return ive(j, kappa) / ive(0, kappa)
+
+
+def _n_harmonics(kappa):
+    """Harmonics needed until those of a von Mises with concentration kappa are negligible."""
+    return int(min(np.ceil(8.1 * np.sqrt(max(kappa, 1))) + 20, 16384))
+
+
+def _ecf_sq(x, n_harmonics):
+    """Compute the squared modulus of the empirical characteristic function at 1..n_harmonics."""
+    unit = np.exp(1j * x)
+    power = unit.copy()
+    out = np.empty(n_harmonics)
+    for j in range(n_harmonics):
+        out[j] = np.abs(power.mean()) ** 2
+        power *= unit
+    return out
+
+
+def _psi(ecf_sq, order):
+    """Compute the integral of f^(order) f from squared Fourier coefficients."""
+    harmonics = np.arange(1, ecf_sq.size + 1, dtype=float)
+    return (-1) ** (order // 2) / np.pi * np.sum(harmonics**order * ecf_sq)
+
+
+def _ratio_power(num, den, exponent):
+    """Compute (num / den) ** exponent, or nan if the ratio is not positive."""
+    return (num / den) ** exponent if num * den > 0 else np.nan
+
+
+def _kappa_from_h(h):
+    """Compute the von Mises concentration with smoothing parameter h, 1 - A_2(kappa) = 2h."""
+    # no positive smoothing parameter below 1/2 means a flat kernel
+    if not h < 0.5:
+        return 1e-10
+    kappa_max = 1e7
+    if h <= (1 - _bessel_ratio(2, kappa_max)) / 2:
+        return kappa_max
+    return brentq(lambda kappa: (1 - _bessel_ratio(2, kappa)) / 2 - h, 1e-10, kappa_max)
+
+
+def _vonmises_mixture(x, max_components=5, n_bins=256):
+    """Fit a mixture of von Mises with a common concentration, with components chosen by AIC.
+
+    EM runs on the counts of the draws in equal bins over the arc that holds them, starting
+    from contiguous chunks of the draws along that arc.
+    """
+    counts, edges = np.histogram(_cut_at_gap(x), bins=n_bins)
+    centers = ((edges[:-1] + edges[1:]) / 2)[counts > 0]
+    counts = counts[counts > 0]
+    n = counts.sum()
+    cos, sin = np.cos(centers), np.sin(centers)
+    best = (np.inf,)
+    for n_comp in range(1, max_components + 1):
+        chunk = ((np.cumsum(counts) - counts / 2) * n_comp // n).astype(int)
+        resp = (chunk == np.arange(n_comp)[:, None]).astype(float)
+        loglik_old = -np.inf
+        for _ in range(200):
+            wresp = resp * counts
+            weights = np.maximum(wresp.sum(axis=1) / n, 1e-300)
+            c_sum, s_sum = wresp @ cos, wresp @ sin
+            mus = np.arctan2(s_sum, c_sum)
+            kappa = _a1inv(min(np.hypot(c_sum, s_sum).sum() / n, 1 - 1e-12))
+            logp = (
+                np.log(weights)[:, None]
+                + kappa * (np.cos(centers - mus[:, None]) - 1)
+                - np.log(2 * np.pi * ive(0, kappa))
+            )
+            logp_max = logp.max(axis=0)
+            dens = np.exp(logp - logp_max).sum(axis=0)
+            loglik = np.sum(counts * (logp_max + np.log(dens)))
+            resp = np.exp(logp - logp_max) / dens
+            # far below the AIC penalty of 4 per component
+            if loglik - loglik_old < 1e-2:
+                break
+            loglik_old = loglik
+        aic = -2 * loglik + 4 * n_comp
+        if aic < best[0]:
+            best = (aic, weights, mus, kappa)
+    return best[1:]
+
+
+def _mixture_roughness(x):
+    """Compute (1/2) int f'^2 / f for a mixture of von Mises fitted to the draws."""
+    weights, mus, kappa = _vonmises_mixture(x)
+    n_grid = int(np.clip(40 * np.pi * np.sqrt(kappa), 4096, 2**18))
+    grid = np.linspace(-np.pi, np.pi, n_grid, endpoint=False)
+    components = weights[:, None] * np.exp(kappa * (np.cos(grid - mus[:, None]) - 1))
+    dens = components.sum(axis=0)
+    deriv = -kappa * (np.sin(grid - mus[:, None]) * components).sum(axis=0)
+    positive = dens > 0
+    integral = np.sum(deriv[positive] ** 2 / dens[positive]) * 2 * np.pi / n_grid
+    return integral / (4 * np.pi * ive(0, kappa))
+
+
 class _DensityBase(_CoreBase):
     """Class with numpy+scipy only density related functions."""
 
@@ -238,24 +356,64 @@ class _DensityBase(_CoreBase):
         pdf = 1 / (2 * np.pi * ive(0, kappa)) * np.exp(np.cos(x - mu) - 1) ** kappa
         return pdf
 
-    def _a1inv(self, x):  # pylint: disable=no-self-use
-        """Compute inverse function.
-
-        Inverse function of the ratio of the first and
-        zeroth order Bessel functions of the first kind.
-
-        Returns the value k, such that a1inv(x) = k, i.e. a1(k) = x.
-        """
-        if 0 <= x < 0.53:
-            return 2 * x + x**3 + (5 * x**5) / 6
-        if x < 0.85:
-            return -0.4 + 1.39 * x + 0.43 / (1 - x)
-        return 1 / (x**3 - 4 * x**2 + 3 * x)
-
     def _kappa_mle(self, x):
         mean = self.circular_mean(x)
-        kappa = self._a1inv(np.mean(np.cos(x - mean)))
+        kappa = _a1inv(np.mean(np.cos(x - mean)))
         return kappa
+
+    @staticmethod
+    def _circular_bininfo(x, bins=None):
+        """Compute the first edge, the bin width and the number of bins for angles in radians.
+
+        The bins start at the first draw after the largest gap between draws. Their width
+        follows the BCV method from [1]_, restricted to the arc that holds the draws, and is
+        bounded above by the width that is optimal for a mixture of von Mises fitted to them.
+
+        References
+        ----------
+        .. [1] Y. Tsuruta and M. Sagae. *Automatic data-based bin width selection for rose
+           diagram*. Annals of the Institute of Statistical Mathematics, 75, 855-886 (2023).
+           https://doi.org/10.1007/s10463-023-00868-4
+        """
+        x = x[np.isfinite(x)]
+        if x.size == 0:
+            return np.nan, np.nan, np.nan
+        angles = _cut_at_gap(x)  # draws on [start, start + arc]
+        arc = angles[-1] - angles[0]
+        start = np.mod(angles[0] + np.pi, 2 * np.pi) - np.pi
+        angles = angles - angles[0] + start
+        if arc == 0:
+            n_bins = bins if isinstance(bins, int | np.integer) else 1
+            return start - 0.05, 0.1 / n_bins, n_bins
+        # keep the first and last draws inside the bins despite rounding
+        start, arc = start - 1e-9, arc + 2e-9
+        if isinstance(bins, int | np.integer):
+            return start, _fill_circle(arc / bins, bins), bins
+        n = x.size
+        roughness = _mixture_roughness(x)
+        max_width = min((3 * arc / (n * roughness)) ** (1 / 3), np.pi) if roughness > 0 else np.pi
+        normal_width = (6 * arc * np.var(angles)) ** (1 / 3) * n ** (-1 / 3)
+
+        def bcv(width):
+            # bins tile the circle from the start, the last one is shorter
+            edges = start + width * np.arange(np.ceil(2 * np.pi / width) + 1)
+            edges = np.minimum(edges, start + 2 * np.pi)
+            counts = np.diff(np.searchsorted(angles, edges))
+            counts[-1] += n - counts.sum()
+            widths = np.diff(edges)
+            radius = np.sqrt(2 * counts / (n * widths))
+            mid_dist = (widths + np.roll(widths, 1)) / 2
+            roughness = np.sum((radius - np.roll(radius, 1)) ** 2 / mid_dist)
+            return width**2 / 12 * roughness + 5 * arc / (12 * n * width)
+
+        # coarse geometric grid, then a finer one around its minimum
+        grid = np.geomspace(min(normal_width, max_width) / 10, max_width, 30)
+        idx = np.argmin([bcv(width) for width in grid])
+        fine = np.geomspace(grid[max(idx - 1, 0)], grid[min(idx + 1, grid.size - 1)], 15)
+        width = fine[np.argmin([bcv(width) for width in fine])]
+        # the last bin ends past the last draw
+        n_bins = int(np.floor(arc / width)) + 1
+        return start, _fill_circle(width, n_bins), n_bins
 
     def bw_taylor(self, x):
         """Taylor's rule for circular bandwidth estimation.
@@ -281,6 +439,35 @@ class _DensityBase(_CoreBase):
         num = 3 * x_len * kappa**2 * ive(2, 2 * kappa)
         den = 4 * np.pi**0.5 * ive(0, kappa) ** 2
         return (num / den) ** 0.4
+
+    def bw_dpi(self, x):  # pylint: disable=no-self-use
+        """Direct plug-in bandwidth for circular data.
+
+        Notes
+        -----
+        Two-stage direct plug-in rule from [1]_, a circular version of the Sheather and Jones
+        rule. Its first stage uses a mixture of up to five von Mises with a common concentration,
+        so densities with modes far apart are not smoothed into a uniform density.
+
+        References
+        ----------
+        .. [1] J. Ameijeiras-Alonso. *A reliable data-based smoothing parameter selection
+           method for circular kernel estimation*. arXiv:2211.10212 (2022).
+        """
+        n = len(x)
+        weights, mus, kappa = _vonmises_mixture(x)
+        harmonics = np.arange(1, _n_harmonics(kappa) + 1)
+        mixture_cf = weights @ np.exp(1j * np.outer(mus, harmonics))
+        psi8 = _psi(np.abs(mixture_cf * _bessel_ratio(harmonics, kappa)) ** 2, 8)
+
+        def kernel_psi(order, psi_next, q_1):
+            pilot = _kappa_from_h(_ratio_power(-2 * q_1, n * psi_next, 2 / (order + 3)))
+            n_harm = _n_harmonics(pilot)
+            return _psi(_bessel_ratio(np.arange(1, n_harm + 1), pilot) * _ecf_sq(x, n_harm), order)
+
+        psi6 = kernel_psi(6, psi8, -15 / np.sqrt(2 * np.pi))
+        psi4 = kernel_psi(4, psi6, 3 / np.sqrt(2 * np.pi))
+        return _kappa_from_h(_ratio_power(1 / (2 * np.sqrt(np.pi)), n * psi4, 0.4))
 
     def check_custom_lims(self, custom_lims, x_min, x_max):  # pylint: disable=no-self-use
         """Check if `custom_lims` are of the correct type.
@@ -598,7 +785,7 @@ class _DensityBase(_CoreBase):
     def kde_circular(
         self,
         x,
-        bw="taylor",
+        bw="dpi",
         bw_fct=1,
         custom_lims=None,
         cumulative=False,
@@ -615,8 +802,8 @@ class _DensityBase(_CoreBase):
             Data used to calculate the density estimation.
         bw: int, float or str, optional
             If numeric, indicates the bandwidth and must be positive.
-            If str, indicates the method to estimate the bandwidth and must be "taylor"
-            since it is the only option supported so far. Defaults to "taylor".
+            If str, indicates the method to estimate the bandwidth and must be "dpi" or
+            "taylor". Defaults to "dpi".
         bw_fct: float, optional
             A value that multiplies `bw` which enables tuning smoothness by hand. Must be positive.
             Values above 1 decrease smoothness while values below 1 decrease it.
@@ -643,15 +830,17 @@ class _DensityBase(_CoreBase):
         # Determine bandwidth
         if isinstance(bw, bool):
             raise ValueError(
-                "`bw` can't be of type `bool`.\nExpected a positive numeric or 'taylor'"
+                "`bw` can't be of type `bool`.\nExpected a positive numeric, 'dpi' or 'taylor'"
             )
         if isinstance(bw, int | float | np.integer | np.floating) and bw < 0:
             raise ValueError(f"Numeric `bw` must be positive.\nInput: {bw:.4f}.")
         if isinstance(bw, str):
-            if bw == "taylor":
+            if bw == "dpi":
+                bw = self.bw_dpi(x)
+            elif bw == "taylor":
                 bw = self.bw_taylor(x)
             else:
-                raise ValueError(f"`bw` must be a positive numeric or `taylor`, not {bw}")
+                raise ValueError(f"`bw` must be a positive numeric, `dpi` or `taylor`, not {bw}")
         bw *= bw_fct
 
         # Determine grid
@@ -669,10 +858,10 @@ class _DensityBase(_CoreBase):
         bin_counts, bin_edges = np.histogram(x, bins=bins, density=False)
         grid = 0.5 * (bin_edges[1:] + bin_edges[:-1])
 
-        kern = self._vonmises_pdf(x=grid, mu=0, kappa=bw)
-        pdf = np.fft.ifftshift(
-            np.fft.irfft(np.fft.rfft(kern) * np.fft.rfft(bin_counts), n=grid_len)
-        )
+        dx = bin_edges[1] - bin_edges[0]
+        kern = self._vonmises_pdf(x=np.fft.fftfreq(grid_len) * grid_len * dx, mu=0, kappa=bw)
+        kern /= kern.sum() * dx
+        pdf = np.fft.irfft(np.fft.rfft(kern) * np.fft.rfft(bin_counts), n=grid_len)
         pdf /= len(x)
 
         if cumulative:
