@@ -1133,6 +1133,13 @@ class TestLOOR2:
         assert r2_samples.shape == (100,)
         assert np.all(np.isfinite(r2_samples))
 
+    def test_loo_r2_circular_bias(self, array_stats, rng):
+        y_obs = rng.vonmises(0, 1, size=(50,))
+        r2_exact = array_stats.loo_r2(y_obs, y_obs, n_simulations=100, circular=True)
+        r2_bias = array_stats.loo_r2(y_obs, y_obs + 0.5, n_simulations=100, circular=True)
+        assert_allclose(r2_exact, 1)
+        assert np.all(r2_bias < 1)
+
 
 class TestLOOScore:
     @pytest.mark.parametrize("kind", ["crps", "scrps"])

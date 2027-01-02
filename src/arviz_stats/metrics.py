@@ -59,6 +59,15 @@ def bayesian_r2(
     representing the modeled variance (or pseudo-variance) and pass it using
     the ``scale`` argument.
 
+    For circular data (angles in radians), with `scale` the circular variance
+    :math:`V = 1 - \rho` of the noise,
+
+    .. math::
+
+        R^2 = 1 - \frac{V}{1 - \rho_\mu \rho}
+
+    where :math:`\rho_\mu` is the mean resultant length of the predicted means.
+
     Parameters
     ----------
     data : DataTree or InferenceData
@@ -91,13 +100,8 @@ def bayesian_r2(
         Defaults values are defined in rcParams["stats.ci_prob"]. Ignored if
         summary is False.
     circular: bool
-        Whether to compute the residual :math:`R^2` for circular data. Defaults to False.
-        It's assumed that the circular data is in radians and ranges from -π to π.
-        :math:`R^2 = 1 - \mathrm{Var}_{\mathrm{res}}`. Thus the `scale` must represent the
-        modeled circular variance and `scale_kind` must be "var".
-        We avoid using the term math::`\mathrm{Var}_{\mu}`, because as the dispersion of the
-        circular data increases the dispersion of the mean also increase so even for a model
-        that does not explain any of the data :math:`R^2` can be much higher than 0.
+        Whether the data are angles in radians. Defaults to False. If True, `scale` must be the
+        circular variance of the noise and `scale_kind` must be "var".
     round_to: int or str or None, optional
         If integer, number of decimal places to round the result. Integers can be negative.
         If string of the form '2g' number of significant digits to round the result.
@@ -128,17 +132,17 @@ def bayesian_r2(
            ...: data = load_arviz_data('anes')
            ...: bayesian_r2(data, pred_mean="p", scale=None)
 
-    Calculate Bayesian :math:`R^2` for circular regression. The posterior has
-    the concentration parameter ``kappa`` (from the VonMises distribution).
-    Thus we compute the circular variance as :math:`1 - I_1(\kappa) / I_0(\kappa)`,
+    Calculate Bayesian :math:`R^2` for circular regression. `scale` must be the circular
+    variance of the noise, :math:`1 - \rho`, with :math:`\rho` its mean resultant length.
+    For a von Mises family, :math:`\rho = I_1(\kappa) / I_0(\kappa)`:
 
     .. ipython::
 
-        In [1]: from scipy.special import i0, i1
+        In [1]: from scipy.special import i0e, i1e
            ...: data = load_arviz_data('periwinkles')
            ...: kappa = data.posterior['kappa']
-           ...: data.posterior["variance"] = 1 - i1(kappa) / i0(kappa)
-           ...: bayesian_r2(data, pred_mean='mu', scale='variance',
+           ...: data.posterior["circ_var"] = 1 - i1e(kappa) / i0e(kappa)
+           ...: bayesian_r2(data, pred_mean='mu', scale='circ_var',
            ...:             scale_kind="var", circular=True)
 
     References
@@ -217,6 +221,14 @@ def residual_r2(
     residual variance from the observed data, while for the Bayesian :math:`R^2` all
     variance terms come from the model, and not directly from the data.
 
+    For circular data (angles in radians) the residual :math:`R^2` follows [2]_
+
+    .. math::
+
+        R^2 = 1 - \frac{\sum_n (1 - \cos(y_n - \mu_n))}{\sum_n (1 - \cos(y_n - \bar y))}
+
+    where :math:`\bar y` is the circular mean of the observations. It is negative when the
+    fitted means predict the data worse than :math:`\bar y`.
 
     Parameters
     ----------
@@ -244,13 +256,7 @@ def residual_r2(
         Defaults values are defined in rcParams["stats.ci_prob"]. Ignored if
         summary is False.
     circular: bool
-        Whether to compute the residual :math:`R^2` for circular data. Defaults to False.
-        It's assumed that the circular data is in radians and ranges from -π to π.
-        :math:`R^2 = 1 - Var_{\mathrm{res}}`. where :math:`Var_{\mathrm{res}}` is computed
-        using the circular variance which goes from 0 to 1.
-        We avoid using the term math::`\mathrm{Var}_{\mu}`, because as the dispersion of the
-        circular data increases the dispersion of the mean also increase so even for a model
-        that does not explain any of the data :math:`R^2` can be much higher than 0.
+        Whether the data are angles in radians. Defaults to False.
     round_to: int or str or None, optional
      If integer, number of decimal places to round the result. Integers can be negative.
         If string of the form '2g' number of significant digits to round the result.
@@ -295,6 +301,10 @@ def residual_r2(
     .. [1] Gelman et al. *R-squared for Bayesian regression models*.
         The American Statistician. 73(3) (2019). https://doi.org/10.1080/00031305.2018.1549100
         preprint http://www.stat.columbia.edu/~gelman/research/published/bayes_R2_v3.pdf.
+
+    .. [2] Francisco-Fernández and Meilán-Vila. *Analyzing directional errors in spatial
+        orientation using nonparametric circular regression with mixed covariates*.
+        arXiv preprint (2026) https://arxiv.org/abs/2604.21498
     """
     if point_estimate is None:
         point_estimate = rcParams["stats.point_estimate"]

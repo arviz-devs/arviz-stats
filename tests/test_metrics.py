@@ -158,11 +158,38 @@ def test_bayesian_r2_array(datatree_regression):
     assert result.shape == (mu_pred.shape[0],)
 
 
-def test_bayesian_r2_circular_summary(datatree_regression):
+@pytest.fixture(scope="module")
+def datatree_regression_circular(datatree_regression):
+    dt = datatree_regression.copy(deep=True)
+    dt.posterior["circ_var"] = 1 - np.exp(-(dt.posterior["sigma"] ** 2) / 2)
+    return dt
+
+
+def test_bayesian_r2_circular_values():
+    mu_pred = np.array([[0, np.pi], [0, np.pi / 2], [1, 1]])
+    circ_var = np.full(3, 0.5)
+    r2 = array_stats.bayesian_r2(mu_pred, circ_var, scale_kind="var", circular=True)
+    assert_array_almost_equal(r2, [0.5, 1 - 0.5 / (1 - np.sqrt(2) / 4), 0])
+
+
+def test_residual_r2_circular_bias():
+    rng = np.random.default_rng(0)
+    y_obs = rng.vonmises(0, 1, size=50)
+    r2 = array_stats.residual_r2(y_obs, (y_obs + 0.5)[None, :], circular=True)
+    y_mean = np.angle(np.exp(1j * y_obs).mean())
+    expected = 1 - 50 * (1 - np.cos(0.5)) / np.sum(1 - np.cos(y_obs - y_mean))
+    assert_array_almost_equal(r2, [expected])
+    assert r2 < 1
+    # predictions opposite to the data are clipped at -1
+    r2_opposite = array_stats.residual_r2(y_obs, (y_obs + np.pi)[None, :], circular=True)
+    assert_array_almost_equal(r2_opposite, [-1])
+
+
+def test_bayesian_r2_circular_summary(datatree_regression_circular):
     result = bayesian_r2(
-        datatree_regression,
+        datatree_regression_circular,
         pred_mean="mu",
-        scale="sigma",
+        scale="circ_var",
         scale_kind="var",
         summary=True,
         circular=True,
@@ -175,12 +202,12 @@ def test_bayesian_r2_circular_summary(datatree_regression):
     assert "eti_ub" in result._fields
 
 
-def test_bayesian_r2_circular_array(datatree_regression):
-    mu_pred = azb.extract(datatree_regression, group="posterior")["mu"].values.T
+def test_bayesian_r2_circular_array(datatree_regression_circular):
+    mu_pred = azb.extract(datatree_regression_circular, group="posterior")["mu"].values.T
     result = bayesian_r2(
-        datatree_regression,
+        datatree_regression_circular,
         pred_mean="mu",
-        scale="sigma",
+        scale="circ_var",
         scale_kind="var",
         summary=False,
         circular=True,
