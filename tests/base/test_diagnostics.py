@@ -442,7 +442,7 @@ def test_mcse_array_circular_2pi_shifts(rng):
         np.testing.assert_allclose(mcse_hat0, mcse_hat1, rtol=1e-6)
 
 
-@pytest.mark.parametrize("mcse_method", ("mean", "sd"))
+@pytest.mark.parametrize("mcse_method", ("mean", "sd", "median"))
 def test_mcse_array_circular_dispersed(rng, mcse_method):
     # asymptotic variances for iid von Mises draws (Mardia & Jupp, 2000):
     kappa = 0.5
@@ -451,6 +451,15 @@ def test_mcse_array_circular_dispersed(rng, mcse_method):
     rho_2 = special.iv(2, kappa) / special.i0(kappa)
     if mcse_method == "mean":
         expected = np.sqrt((1 - rho_2) / (2 * ary.size)) / rho
+    elif mcse_method == "median":
+        f_0, f_pi = np.exp([kappa, -kappa]) / (2 * np.pi * special.i0(kappa))
+        c = f_pi / rho
+        var = (
+            0.25
+            + c**2 * (1 - rho_2) / 2
+            + 2 * c * np.sinh(kappa) / (np.pi * kappa * special.i0(kappa))
+        )
+        expected = np.sqrt(var / ary.size) / f_0
     else:
         sd_r_bar = np.sqrt((1 - 2 * rho**2 + rho_2) / (2 * ary.size))
         expected = sd_r_bar / (rho * np.sqrt(-2 * np.log(rho)))
