@@ -9,7 +9,12 @@ import numpy as np
 from scipy import stats
 from scipy.special import gammaln, logsumexp  # pylint: disable=no-name-in-module
 
-from arviz_stats.base.circular_utils import circular_mean, circular_sd, circular_var
+from arviz_stats.base.circular_utils import (
+    circular_mean,
+    circular_sd,
+    circular_var,
+    mean_resultant_length,
+)
 from arviz_stats.base.core import _CoreBase
 from arviz_stats.base.stats_utils import not_valid as _not_valid
 
@@ -679,9 +684,8 @@ class _DiagnosticsBase(_CoreBase):
         rd = stats.dirichlet.rvs(np.ones(n), size=n_simulations, random_state=random_state)
 
         if circular:
-            y_mean = np.angle(np.sum(rd * np.exp(1j * y_obs), axis=1, keepdims=True))
             sse = np.sum(rd * (1 - np.cos(y_obs - ypred_loo)), axis=1)
-            sst = np.sum(rd * (1 - np.cos(y_obs - y_mean)), axis=1)
+            sst = circular_var(y_obs, rd)
             loo_r_squared = np.clip(1 - sse / sst, -1, 1)
         else:
             eloo = ypred_loo - y_obs
@@ -1646,7 +1650,7 @@ class _DiagnosticsBase(_CoreBase):
         if circular:
             if np.any(scale > 1):
                 raise ValueError("For circular response, scale must be a circular variance.")
-            rho_mu = np.abs(np.mean(np.exp(1j * mu_pred), axis=1))
+            rho_mu = mean_resultant_length(mu_pred)
             return 1 - scale / (1 - rho_mu * (1 - scale))
 
         var_y_est = np.var(mu_pred, axis=1, ddof=1)
@@ -1681,7 +1685,7 @@ class _DiagnosticsBase(_CoreBase):
             y_mean = np.angle(np.mean(np.exp(1j * y_obs)))
             sse = np.sum(1 - np.cos(y_obs - mu_pred), axis=1)
             sst = np.sum(1 - np.cos(y_obs - y_mean))
-            return 1 - sse / sst
+            return np.clip(1 - sse / sst, -1, 1)
 
         var_y_est = np.var(mu_pred, axis=1, ddof=1)
         var_e = np.var(y_obs - mu_pred, axis=1, ddof=1)

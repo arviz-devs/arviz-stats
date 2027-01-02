@@ -166,17 +166,10 @@ def datatree_regression_circular(datatree_regression):
 
 
 def test_bayesian_r2_circular_values():
-    rng = np.random.default_rng(0)
-    mu_pred = rng.uniform(-np.pi, np.pi, size=(100, 30))
-    circ_var = rng.uniform(0.1, 0.9, size=100)
+    mu_pred = np.array([[0, np.pi], [0, np.pi / 2], [1, 1]])
+    circ_var = np.full(3, 0.5)
     r2 = array_stats.bayesian_r2(mu_pred, circ_var, scale_kind="var", circular=True)
-    rho_mu = np.abs(np.exp(1j * mu_pred).mean(axis=1))
-    expected = 1 - circ_var / (1 - rho_mu * (1 - circ_var))
-    assert_array_almost_equal(r2, expected)
-    r2_null = array_stats.bayesian_r2(
-        np.ones_like(mu_pred), circ_var, scale_kind="var", circular=True
-    )
-    assert_array_almost_equal(r2_null, 0)
+    assert_array_almost_equal(r2, [0.5, 1 - 0.5 / (1 - np.sqrt(2) / 4), 0])
 
 
 def test_residual_r2_circular_bias():
@@ -187,6 +180,9 @@ def test_residual_r2_circular_bias():
     expected = 1 - 50 * (1 - np.cos(0.5)) / np.sum(1 - np.cos(y_obs - y_mean))
     assert_array_almost_equal(r2, [expected])
     assert r2 < 1
+    # predictions opposite to the data are clipped at -1
+    r2_opposite = array_stats.residual_r2(y_obs, (y_obs + np.pi)[None, :], circular=True)
+    assert_array_almost_equal(r2_opposite, [-1])
 
 
 def test_bayesian_r2_circular_summary(datatree_regression_circular):
